@@ -7,7 +7,7 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -22,10 +22,13 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.requests import Request
 
 from minicop.alerts import Alert, AlertEngine, AlertKind
 from minicop.anomalies import AnomalyConfig, AnomalyDetector, load_anomaly_config
+from minicop.auth import COOKIE, SESSION_TTL_S, Auth, same_origin
 from minicop.bathymetry import ACKNOWLEDGEMENT, Bathymetry, load_bathymetry
 from minicop.config import Area, load_settings
 from minicop.context import ContextMonitor, load_context_config
@@ -334,6 +337,14 @@ DB_ERRORS = (OSError, asyncpg.PostgresError, asyncpg.InterfaceError)
 MAX_MMSI = 999_999_999  # MMSIs are 9 digits; larger didn't fit the int column (500)
 
 
+class LoginIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+# Reachable without a session: the login itself, and a bare health check.
+PUBLIC_PATHS = {"/login", "/logout", "/auth/status", "/health"}
+
+
 class ZoneCreated(BaseModel):
     zone: Zone
     saved: bool  # False without a database: the area is lost on restart
@@ -446,6 +457,7 @@ def create_app(
     simulated_sensor: bool | None = None,
     sensors_config: SensorsConfig | None = None,
     bathymetry: Bathymetry | None | bool = True,
+    auth: Auth | None = None,
 ) -> FastAPI:
     """ingest=False skips aisstream (and the API key); tests feed
     app.state.runtime.events. zones defaults to config/zones.toml; tests pass their own."""
@@ -458,6 +470,11 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings = load_settings() if ingest else None  # fails fast if the API key is missing
+        # After load_settings(), which reads .env. Fails fast on a non-local
+        # bind without a password (security spec).
+        app.state.auth = auth or Auth.from_settings(
+            os.getenv("MINICOP_PASSWORD"), os.getenv("MINICOP_BIND", "127.0.0.1")
+        )
         # Phase 17a: bathymetry for the configured area. Loaded here, after
         # load_settings() has read .env: at import time MINICOP_AREA may not be
         # set yet (found in review). True = load the file if it exists; tests
@@ -523,10 +540,75 @@ def create_app(
     def runtime() -> Runtime:
         return cast(Runtime, app.state.runtime)
 
+    def auth_of() -> Auth:
+        return cast(Auth, app.state.auth)
+
+    # ---- login (security spec) ---------------------------------------------------
+
+    @app.middleware("http")
+    async def require_session(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Every HTTP endpoint needs a session, except the login ones and a
+        bare health check. (/live checks it itself: middleware doesn't see
+        WebSockets.)"""
+        if request.url.path in PUBLIC_PATHS or auth_of().valid(request.cookies.get(COOKIE)):
+            return await call_next(request)
+        return JSONResponse({"detail": "Login required"}, status_code=401)
+
+    def client_of(request: Request) -> str:
+        # nginx sets X-Real-IP (and overwrites any sent by the client); the
+        # backend is not published, so the header can't be forged from outside.
+        return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+    @app.get("/auth/status")
+    async def auth_status(request: Request) -> dict[str, bool]:
+        a = auth_of()
+        return {"required": a.enabled, "authenticated": a.valid(request.cookies.get(COOKIE))}
+
+    @app.post("/login")
+    async def login(body: LoginIn, request: Request) -> Response:
+        a = auth_of()
+        if not a.enabled:
+            return JSONResponse({"detail": "Login is off"})
+        client = client_of(request)
+        if a.blocked(client):
+            raise HTTPException(429, "Too many failed logins: wait a minute")
+        # scrypt takes ~50 ms: in a thread, so the live picture keeps flowing.
+        if not await asyncio.to_thread(a.check_password, body.password):
+            a.record_failure(client)
+            await asyncio.sleep(0.5)  # slows guessing a little more
+            raise HTTPException(401, "Wrong password")
+        a.clear_failures(client)
+        response = JSONResponse({"detail": "ok"})
+        https = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
+        response.set_cookie(
+            COOKIE,
+            a.new_session(),
+            max_age=SESSION_TTL_S,
+            httponly=True,  # not readable by page scripts
+            samesite="strict",  # never sent with requests from another site
+            secure=https,
+            path="/",
+        )
+        return response
+
+    @app.post("/logout")
+    async def logout(request: Request) -> Response:
+        auth_of().end_session(request.cookies.get(COOKIE))
+        response = JSONResponse({"detail": "ok"})
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
     @app.get("/health")
-    async def health() -> dict[str, object]:
+    async def health(request: Request) -> dict[str, object]:
+        """Open (Docker's health check uses it), but without a session it only
+        says ok: the counters describe the traffic being watched."""
+        if not auth_of().valid(request.cookies.get(COOKIE)):
+            return {"status": "ok"}
         rt = runtime()
         return {
+            "status": "ok",
             "aisstream_connected": rt.status.connected,
             "last_message_at": rt.status.last_message_at,
             "reconnects": rt.status.reconnects,
@@ -693,6 +775,13 @@ def create_app(
     @app.websocket("/live")
     async def live(ws: WebSocket) -> None:
         rt = runtime()
+        # Only this site's own pages, with a session (security spec). Closing
+        # before accept() answers the upgrade with 403.
+        if not same_origin(ws.headers.get("origin"), ws.headers.get("host")) or not auth_of().valid(
+            ws.cookies.get(COOKIE)
+        ):
+            await ws.close(code=1008)
+            return
         await ws.accept()
         # Subscribe and take the snapshot with no await in between: both run in
         # one step of the event loop, so no update can fall into a gap.

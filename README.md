@@ -170,3 +170,19 @@ See [`docs/ai-workflow.md`](docs/ai-workflow.md).
 In phases, each with a plan, tests and a write-up of the decisions in
 [`docs/phases/`](docs/phases): data exploration, service, map, history,
 resilience, zones and alerts.
+
+## Security
+- **Local only by default.** `docker compose up` publishes the map on
+  `127.0.0.1:8080`: reachable from this machine, not from the network.
+- **Opening it to your network** (`MINICOP_BIND=0.0.0.0` in `.env`) requires a
+  password (`MINICOP_PASSWORD`, at least 10 characters); the backend refuses to
+  start without one. Only a salted scrypt hash is kept in memory.
+- **Login** gives an `HttpOnly`, `SameSite=Strict` session cookie (12 h). Every
+  API endpoint and the live WebSocket require it; the WebSocket also checks that
+  the page comes from this site. Failed logins are limited per client (5 per
+  minute) and logged without the password.
+- **nginx** sends `Content-Security-Policy`, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and hides its version.
+- **Not covered:** HTTPS. Beyond a network you trust, put an HTTPS reverse proxy
+  in front: without it the password crosses the network in clear. There is one
+  operator account, no roles.

@@ -29,6 +29,9 @@ services:
       # Optional, to watch the demo faster: seconds between sweeps, drone speed (kn).
       MINICOP_SENSOR_SWEEP_S: ${MINICOP_SENSOR_SWEEP_S:-}
       MINICOP_DRONE_SPEED_KN: ${MINICOP_DRONE_SPEED_KN:-}
+      # Login (security spec): the backend refuses to start on a non-local bind
+      # without MINICOP_PASSWORD (set in .env, never committed).
+      MINICOP_BIND: ${MINICOP_BIND:-127.0.0.1}
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +41,10 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "8080:80"
+      # Local only by default (security spec): reachable at http://localhost:8080
+      # from this machine, not from the network. MINICOP_BIND=0.0.0.0 in .env
+      # opens it to the network, and then MINICOP_PASSWORD is required.
+      - "${MINICOP_BIND:-127.0.0.1}:8080:80"
     depends_on:
       backend:
         condition: service_healthy

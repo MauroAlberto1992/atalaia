@@ -1,3 +1,4 @@
+import { useAuth } from "./auth";
 import { useTrackStore } from "./store";
 import type { LiveMessage } from "./types";
 
@@ -30,6 +31,8 @@ export function connectLive(): () => void {
     ws.onclose = () => {
       if (stopped) return;
       setConnection("closed");
+      // Refused or dropped: if it's because the session ended, show the login.
+      void useAuth.getState().check();
       retryTimer = window.setTimeout(open, RECONNECT_DELAY_MS);
     };
   };

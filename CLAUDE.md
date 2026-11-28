@@ -10,7 +10,7 @@ real-time systems with maps and data fusion.
 - Single source: ships via AIS, from aisstream.io (WebSocket).
 - Configurable area: Algarve during development, whole Portuguese coast later.
   The area lives in a config file (`backend/config/areas.toml`, a list of boxes per area), never hard-coded.
-- Out of v1: login, aircraft, satellites, hosting. (Docker since phase 8, database since phase 12.)
+- Out of v1: aircraft, satellites, hosting. (Single-operator login since the security phase.) (Docker since phase 8, database since phase 12.)
 
 ## Stack
 - Backend: Python, FastAPI + asyncio, Pydantic.
@@ -31,7 +31,9 @@ One always-on process, event-driven internally (asyncio queues, no broker):
    Never blocks the live path; optional (off without `DATABASE_URL`).
 3. API: `GET /tracks` (current snapshot) and `WS /live` (real-time changes),
    plus `/tracks/{mmsi}/history`, `/tracks/{mmsi}/route`, `/ships`, `/zones` (GET/POST/DELETE), `/alerts`,
-   `/area`, `/health`.
+   `/area`, `/health`, `/login`, `/logout`, `/auth/status`.
+   Security: published on 127.0.0.1 by default; a password (MINICOP_PASSWORD) is required
+   on any other bind; session cookie on every endpoint and /live (Origin checked).
 The browser never connects to aisstream directly.
 
 ## aisstream gotchas
@@ -137,3 +139,8 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
 - In a simulated scenario, measure that the sensor actually sees the targets before handing it over.
 - Editing a file back and forth within a second can leave a stale `__pycache__`: clear it, or mutate in memory.
 - Check that a simulation models what its name says (a "sparse" feed must have reports that age); report results over several seeds, not one.
+
+- In nginx, a location with its own `proxy_set_header` drops ALL the server-level ones: repeat
+  X-Real-IP in every location, or a client-sent header reaches the backend (test it with a forged header).
+- Before blaming the code for a failure seen in the test browser, check the server logs saw the
+  request: here the sandbox proxy answered 403 for a WebSocket that never reached nginx.

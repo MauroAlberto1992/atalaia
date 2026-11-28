@@ -10,6 +10,8 @@ from minicop.config import Area
 from minicop.events import PositionEvent, Track
 from minicop.user_zones import UserZoneIn, polygon_problem
 
+ORIGIN = {"origin": "http://testserver"}  # /live only accepts its own site (security)
+
 T0 = datetime(2026, 11, 27, 20, 0, tzinfo=UTC)
 # A box offshore the Algarve, ~5.4 nm x 6 nm.
 BOX = [(36.90, -8.50), (36.90, -8.40), (36.81, -8.40), (36.81, -8.50)]
@@ -153,7 +155,7 @@ def test_config_zones_cannot_be_deleted():
 
 def test_live_clients_are_told_when_areas_change_and_entries_alert():
     app = create_app(ingest=False, zones=[])
-    with TestClient(app) as client, client.websocket_connect("/live") as ws:
+    with TestClient(app) as client, client.websocket_connect("/live", headers=ORIGIN) as ws:
         ws.receive_json()  # snapshot
         post(client)
         assert ws.receive_json() == {"type": "zones"}
