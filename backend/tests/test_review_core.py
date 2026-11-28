@@ -126,7 +126,7 @@ def test_draught_arriving_after_the_position_is_checked_at_once():
     with TestClient(app) as client:
         client.portal.call(feed, app, position(7, *SHALLOW_8M))
         assert client.get("/alerts").json() == []  # no draught yet: can't tell
-        client.portal.call(feed, app, StaticEvent(mmsi=7, ship_type=70, draught_m=10.6))
+        client.portal.call(feed, app, StaticEvent(mmsi=7, ship_type=70, draught_m=12.0))
         assert [a["kind"] for a in client.get("/alerts").json()] == ["impossible_position"]
 
 

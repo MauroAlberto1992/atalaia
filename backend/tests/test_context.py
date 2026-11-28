@@ -122,26 +122,33 @@ def ship(lat: float, lon: float, draught: float | None, mmsi: int = 9, t: dateti
     )
 
 
-def test_deeper_draught_than_the_sea_is_impossible():
+def test_a_draught_deeper_than_the_sea_plus_margin_is_impossible():
     assert B is not None
-    reason = impossible_reason(ship(*SHALLOW_8M, draught=10.6), B, CFG, [])
-    assert reason is not None and "depth ~8 m" in reason and "10.6 m" in reason
+    # 8 m of sea: a 12 m draught is 4 m deeper than the sea (margin 3 m).
+    reason = impossible_reason(ship(*SHALLOW_8M, draught=12.0), B, CFG, [])
+    assert reason is not None and "12.0 m" in reason and "~8 m" in reason
 
 
-def test_shallow_draught_there_is_fine_and_unknown_draught_says_nothing():
+def test_shallow_water_under_the_keel_is_not_impossible():
+    """Phase 17a evaluation fix: 1.7 m ferries in 4 m of water were flagged
+    (less than 3 m under the keel is shallow, not impossible)."""
     assert B is not None
-    assert impossible_reason(ship(*SHALLOW_8M, draught=4.4), B, CFG, []) is None  # 8 >= 4.4 + 3
+    assert impossible_reason(ship(*SHALLOW_8M, draught=10.6), B, CFG, []) is None  # 10.6 <= 8 + 3
+    assert impossible_reason(ship(*SHALLOW_8M, draught=4.4), B, CFG, []) is None
     assert impossible_reason(ship(*SHALLOW_8M, draught=None), B, CFG, []) is None
 
 
-def test_inland_position_is_impossible_but_the_coast_and_ports_are_not_judged():
+def test_no_sea_data_is_never_called_land_and_coast_and_ports_are_not_judged():
+    """Phase 17a evaluation fix: the DTM has no data on rivers either, so the
+    former "on land" verdict fired on Douro river boats. No verdict there."""
     assert B is not None
-    assert "on land" in (impossible_reason(ship(*INLAND, draught=None), B, CFG, []) or "")
+    assert impossible_reason(ship(*INLAND, draught=None), B, CFG, []) is None
+    assert impossible_reason(ship(*INLAND, draught=30.0), B, CFG, []) is None
     assert impossible_reason(ship(*COASTAL, draught=30.0), B, CFG, []) is None
     port = Zone(
         name="Test port", kind="port", polygon=[(37.19, -7.27), (37.19, -7.26), (37.18, -7.265)]
     )
-    assert impossible_reason(ship(*SHALLOW_8M, draught=10.6), B, CFG, [port]) is None
+    assert impossible_reason(ship(*SHALLOW_8M, draught=12.0), B, CFG, [port]) is None
 
 
 def test_outside_the_grid_says_nothing():
@@ -154,13 +161,13 @@ def test_outside_the_grid_says_nothing():
 def test_monitor_alerts_once_per_episode_and_re_arms():
     engine = AlertEngine([])
     mon = ContextMonitor(CFG, B, [], engine)
-    first = mon.on_track(ship(*SHALLOW_8M, draught=10.6))
+    first = mon.on_track(ship(*SHALLOW_8M, draught=12.0))
     assert [a.kind for a in first] == ["impossible_position"]
     assert "Aground, or a wrong/spoofed position" in first[0].message
-    assert mon.on_track(ship(*SHALLOW_8M, draught=10.6, t=T0 + timedelta(minutes=1))) == []
+    assert mon.on_track(ship(*SHALLOW_8M, draught=12.0, t=T0 + timedelta(minutes=1))) == []
     # The two points are ~48 nm apart: 5 h at ~10 kn each way.
-    assert mon.on_track(ship(*OFFSHORE_25M, draught=10.6, t=T0 + timedelta(hours=5))) == []
-    again = mon.on_track(ship(*SHALLOW_8M, draught=10.6, t=T0 + timedelta(hours=10)))
+    assert mon.on_track(ship(*OFFSHORE_25M, draught=12.0, t=T0 + timedelta(hours=5))) == []
+    again = mon.on_track(ship(*SHALLOW_8M, draught=12.0, t=T0 + timedelta(hours=10)))
     assert len(again) == 1
 
 

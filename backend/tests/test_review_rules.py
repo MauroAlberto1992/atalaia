@@ -110,7 +110,7 @@ def test_impossible_position_episode_survives_a_no_verdict_place():
             true_heading=511,
             navigational_status=0,
             last_seen=T0 + timedelta(minutes=minutes),
-            draught_m=10.6,
+            draught_m=12.0,
         )
 
     assert len(mon.on_track(at(SHALLOW_8M, 0))) == 1

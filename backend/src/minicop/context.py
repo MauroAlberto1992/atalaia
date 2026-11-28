@@ -49,16 +49,22 @@ def judge(
     land_near, sea_near = bathymetry.surroundings(lat, lon, cfg.coast_margin_m)
     if land_near and sea_near:
         return UNKNOWN  # coastal band: the grid is too coarse here
-    if not sea_near:
-        return f"position on land (no sea within {cfg.coast_margin_m:.0f} m)"
+    # No sea data at the position is NOT "on land": the DTM covers the sea only,
+    # so rivers and parts of estuaries have no data either. On the real feed the
+    # former "position on land" verdict fired 170 times in 24 h, almost all on
+    # legitimate Douro and Arade river boats (evaluation, phase 17a). No verdict.
     depth = bathymetry.depth_m(lat, lon)
     draught = track.draught_m
     if depth is None or draught is None:
         return UNKNOWN
-    if depth < draught + cfg.draught_margin_m:
+    # Impossible = the hull reaches deeper than the sea plus a margin (tide,
+    # grid error). The first version flagged "less than margin under the keel"
+    # (depth < draught + margin), which is shallow, not impossible: 94 alerts
+    # in 24 h, mostly Tagus ferries in a 4 m estuary (evaluation, phase 17a).
+    if draught > depth + cfg.draught_margin_m:
         return (
-            f"sea depth ~{depth:.0f} m, declared draught {draught:.1f} m "
-            f"(margin {cfg.draught_margin_m:g} m)"
+            f"declared draught {draught:.1f} m, sea depth ~{depth:.0f} m "
+            f"(more than {cfg.draught_margin_m:g} m deeper than the sea)"
         )
     return None
 

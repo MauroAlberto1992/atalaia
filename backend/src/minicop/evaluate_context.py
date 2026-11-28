@@ -8,7 +8,7 @@ the same rule as the live ContextMonitor (context.impossible_reason) with each
 ship's declared draught from the ships table, and reports:
 - how many positions were judged, and why the others were skipped
   (port, coastal band, no draught);
-- how many are impossible: on land, or shallower than draught + margin;
+- how many are impossible: the declared draught deeper than the sea plus the margin;
 - the ships involved, with examples (depth, draught, position).
 """
 
@@ -75,12 +75,16 @@ async def main(hours: int, area: str) -> None:
             last_seen=r["time"],
             draught_m=r["draught_m"],
         )
+        if not sea:
+            counts["skipped: no sea data here (land, river or estuary)"] += 1
+            continue
+        if r["draught_m"] is None:
+            counts["skipped: no declared draught"] += 1
+            continue
         counts["judged"] += 1
-        if r["draught_m"] is None and sea:
-            counts["judged, no declared draught (only 'on land' can fire)"] += 1
         reason = impossible_reason(track, bathy, cfg, [])
         if reason:
-            counts["IMPOSSIBLE: on land" if "on land" in reason else "IMPOSSIBLE: too shallow"] += 1
+            counts["IMPOSSIBLE: draught deeper than the sea"] += 1
             by_ship[r["mmsi"]].append(f"{r['time']:%Y-%m-%d %H:%M} {lat:.5f},{lon:.5f} {reason}")
             names[r["mmsi"]] = r["name"] or ""
 
