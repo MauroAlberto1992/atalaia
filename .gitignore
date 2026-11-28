@@ -22,3 +22,4 @@ dist/
 *.tsbuildinfo
 backend/config/bathymetry/*.bin.xz
 !backend/config/bathymetry/algarve.bin.xz
+backend/config/gfw/

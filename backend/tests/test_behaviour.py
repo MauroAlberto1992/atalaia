@@ -137,3 +137,10 @@ def test_a_dark_contact_in_a_watch_area_outranks_a_zone_exit():
 
 def test_every_alert_kind_has_a_base_priority():
     assert {k.value for k in AlertKind} <= set(PRIO.base)
+
+
+def test_gfw_cell_keys_match_the_lower_left_corner():
+    from minicop.evaluate_fishing import cell_key
+
+    assert cell_key(36.95, -8.43) == "36.9,-8.5"  # floor, also for negative longitudes
+    assert cell_key(37.0, -8.4) == "37.0,-8.4"  # exact edges: no floating-point slip to 36.9
