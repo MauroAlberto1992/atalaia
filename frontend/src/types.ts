@@ -53,6 +53,8 @@ export interface Alert {
   other_mmsi: number | null; // second ship, for rendezvous
   lat?: number | null; // where, for alerts with no AIS ship (dark vessels)
   lon?: number | null;
+  priority?: number; // phase 17b: 0-100, from config/priority.toml
+  reasons?: string[]; // what the priority is made of, shown to the operator
 }
 
 // Messages sent by WS /live.

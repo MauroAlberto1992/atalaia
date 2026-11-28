@@ -165,3 +165,11 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
   width: 100%; box-sizing: border-box; margin-top: 4px; padding: 5px 8px; font: inherit;
   background: #0b1220; color: var(--text); border: 1px solid var(--border); border-radius: 4px;
 }
+
+/* Attention list (phase 17b): priority score and its reasons. */
+.alerts .prio {
+  align-self: flex-start; min-width: 22px; text-align: center; font-weight: bold; color: #0c1220;
+  background: #fbbf24; border-radius: 4px; padding: 0 3px;
+}
+.alerts .reasons { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.chip.attention[aria-pressed="true"] { border-color: #fbbf24; color: #fbbf24; }

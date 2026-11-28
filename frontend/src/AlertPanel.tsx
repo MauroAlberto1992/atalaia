@@ -1,12 +1,14 @@
 import { useState } from "react";
 import {
   ALERT_GROUPS,
+  attentionList,
   type AlertGroup,
   countByGroup,
   filterAlerts,
   loadShownGroups,
   saveShownGroups,
 } from "./alertFilter";
+import { useNow } from "./ShipPanel";
 import { useTrackStore } from "./store";
 import type { Alert } from "./types";
 
@@ -41,6 +43,8 @@ export function AlertPanel() {
   const markSeen = useTrackStore((s) => s.markSeen);
   // Lazy initialiser: read storage once, not on every render.
   const [shown, setShown] = useState<Set<AlertGroup>>(() => loadShownGroups());
+  const [attention, setAttention] = useState(false);
+  const now = useNow(30_000); // the "last hour" window moves even without new alerts
   if (alerts.length === 0) return null;
 
   const update = (next: Set<AlertGroup>) => {
@@ -54,7 +58,7 @@ export function AlertPanel() {
     update(next);
   };
   const counts = countByGroup(alerts);
-  const visible = filterAlerts(alerts, shown);
+  const visible = attention ? attentionList(alerts, now) : filterAlerts(alerts, shown);
   const allShown = shown.size === ALERT_GROUPS.length;
 
   return (
@@ -64,6 +68,9 @@ export function AlertPanel() {
       <header>
         <h3>Alerts</h3>
         <div className="filters" role="group" aria-label="Filter alerts">
+          <button className="chip attention" aria-pressed={attention} onClick={() => setAttention(!attention)} title="Last hour, highest priority first">
+            Attention
+          </button>
           {ALERT_GROUPS.map((g) => (
             <button
               key={g}
@@ -87,11 +94,17 @@ export function AlertPanel() {
             <button className={`alert ${a.kind}`} onClick={() => focusAlert(a)}>
               <span className="icon">{ICON[a.kind]}</span>
               <span className="time">{hhmm(a.at)}</span>
-              <span className="msg">{a.message}</span>
+              {attention && <span className="prio" title={(a.reasons ?? []).join("\n")}>{a.priority}</span>}
+              <span className="msg">
+                {a.message}
+                {attention && a.reasons && <span className="reasons">{a.reasons.join(" · ")}</span>}
+              </span>
             </button>
           </li>
         ))}
-        {visible.length === 0 && <li className="empty">No alerts in the selected groups</li>}
+        {visible.length === 0 && (
+          <li className="empty">{attention ? "Nothing in the last hour" : "No alerts in the selected groups"}</li>
+        )}
       </ul>
     </section>
   );

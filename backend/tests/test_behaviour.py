@@ -5,10 +5,11 @@ a cargo ship transiting at 12 kn, a ship at anchor."""
 import math
 from datetime import UTC, datetime, timedelta
 
-from minicop.alerts import AlertEngine
+from minicop.alerts import AlertEngine, AlertKind, load_priority_config, score
 from minicop.behaviour import BehaviourMonitor, load_fishing_config, trawling_share
 from minicop.events import Track
 from minicop.history import ShipHistory
+from minicop.zones import Zone
 
 CFG = load_fishing_config()
 T0 = datetime(2026, 11, 29, 6, 0, tzinfo=UTC)
@@ -104,3 +105,35 @@ def test_a_declared_fishing_vessel_or_an_interrupted_pattern_raises_nothing():
         on = ((i - 60) // 10) % 6 != 5  # 5 checks on (25 min), then one off
         out += mon2.on_track(track(pts[: i + 1], 70, mmsi=2), on)
     assert out == []
+
+
+# ---- priority (phase 17b) -----------------------------------------------------------
+
+
+PRIO = load_priority_config()
+BOX = [(37.0, -8.5), (37.0, -8.3), (36.9, -8.3), (36.9, -8.5)]
+
+
+def test_priority_adds_up_with_its_reasons():
+    pts = towing(60, 3.5)
+    t = track(pts, 70).model_copy(update={"trawling": True})
+    restricted = Zone(name="No-go", kind="restricted", alert_on_entry=True, polygon=BOX)
+    p, reasons = score(AlertKind.TYPE_MISMATCH, t, 36.95, -8.40, [restricted], PRIO)
+    assert p == 45 + 20 + 10
+    assert reasons == [
+        "type mismatch (+45)",
+        "inside restricted area No-go (+20)",
+        "behaviour compatible with trawling (+10)",
+    ]
+
+
+def test_a_dark_contact_in_a_watch_area_outranks_a_zone_exit():
+    plain = track(towing(60, 0.0), None)
+    watch = Zone(name="Bay", kind="watch", alert_on_entry=True, polygon=BOX)
+    dark, _ = score(AlertKind.DARK_IN_ZONE, plain, 36.95, -8.40, [watch], PRIO)
+    leaving, _ = score(AlertKind.EXIT, plain, 36.0, -8.40, [watch], PRIO)  # outside the area
+    assert dark == 80 and leaving == 5
+
+
+def test_every_alert_kind_has_a_base_priority():
+    assert {k.value for k in AlertKind} <= set(PRIO.base)

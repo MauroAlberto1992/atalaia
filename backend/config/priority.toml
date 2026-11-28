@@ -1,0 +1,25 @@
+# Alert priority (phase 17b): a score 0-100 with its reasons, so the operator
+# sees what to look at first and why. Never a black box: every point comes from
+# a line below, and the reasons are shown next to the score.
+
+[base]  # by alert kind: how much attention it deserves on its own
+dark_in_zone = 70        # a contact with no AIS inside an area the operator watches
+dark_vessel = 55         # a contact with no AIS
+spoofing = 50            # positions that can't be one ship
+type_mismatch = 45       # behaviour doesn't fit the declared type
+impossible_position = 40 # draught deeper than the sea: aground or wrong position
+rendezvous = 40          # two ships together at sea
+dark = 35                # a ship stopped transmitting inside a zone
+loitering = 30
+reappeared = 25
+enter = 20
+speeding = 20
+implausible_static = 15  # declared data looks wrong: worth a look, rarely urgent
+coverage_lost = 10       # about our reception, not about a ship
+exit = 5
+coverage_restored = 0
+
+[bonus]
+restricted_area = 20     # it happened inside a restricted area
+watch_area = 10          # ...or inside a watch area
+trawling = 10            # the ship's recent behaviour is compatible with trawling
