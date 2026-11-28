@@ -16,6 +16,7 @@ export interface Track {
   ship_type_label?: string;
   draught_m?: number | null;
   depth_m?: number | null;
+  trawling?: boolean; // phase 17b: recent history mostly at trawling speed (a hint)
   stale: boolean; // silent for 10+ min
   distance_nm: number; // over the backend's stored history
   avg_speed_kn: number;
@@ -42,7 +43,8 @@ export interface Alert {
   id: number;
   kind: "enter" | "exit" | "speeding" | "dark" | "loitering" | "rendezvous" | "reappeared" | "spoofing"
     | "coverage_lost" | "coverage_restored" | "dark_vessel" | "dark_in_zone"
-    | "impossible_position" | "implausible_static";
+    | "impossible_position" | "implausible_static"
+    | "type_mismatch";
   mmsi: number;
   ship_name: string;
   zone: string | null; // null for behavioural anomalies

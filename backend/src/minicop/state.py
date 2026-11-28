@@ -80,6 +80,7 @@ class TrackStore:
             ais_class=event.ais_class,
             # A new AIS report must not erase the last sensor confirmation.
             sensor_seen=current.sensor_seen if current else None,
+            trawling=current.trawling if current else False,  # recomputed right after
             distance_nm=stats.distance_nm,
             avg_speed_kn=stats.avg_speed_kn,
             **self._context(event.mmsi, event.latitude, event.longitude, current),
@@ -146,6 +147,15 @@ class TrackStore:
                 self._tracks[mmsi] = track.model_copy(update={"stale": True})
                 result.stale.append(mmsi)
         return result
+
+    def set_trawling(self, mmsi: int, trawling: bool) -> Track | None:
+        """Phase 17b flag, computed by the behaviour monitor from the history."""
+        track = self._tracks.get(mmsi)
+        if track is None or track.trawling == trawling:
+            return track
+        updated = track.model_copy(update={"trawling": trawling})
+        self._tracks[mmsi] = updated
+        return updated
 
     def mark_sensor(self, mmsi: int, t: datetime) -> Track | None:
         """A sensor detection was associated with this AIS track (phase 15)."""

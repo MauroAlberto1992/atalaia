@@ -1,0 +1,106 @@
+"""Phase 17b: behaviour compatible with trawling, and declared-type mismatch.
+Tracks are physically plausible: a trawler towing back and forth at 3.5 kn,
+a cargo ship transiting at 12 kn, a ship at anchor."""
+
+import math
+from datetime import UTC, datetime, timedelta
+
+from minicop.alerts import AlertEngine
+from minicop.behaviour import BehaviourMonitor, load_fishing_config, trawling_share
+from minicop.events import Track
+from minicop.history import ShipHistory
+
+CFG = load_fishing_config()
+T0 = datetime(2026, 11, 29, 6, 0, tzinfo=UTC)
+START = (36.95, -8.40)  # offshore the Algarve
+
+
+def towing(
+    minutes: int, speed_kn: float, leg_min: int = 20, every_s: int = 30
+) -> list[tuple[float, float, datetime]]:
+    """Back-and-forth tows east/west, `leg_min` per leg, reports every `every_s`."""
+    pts = []
+    lat, lon = START
+    direction = 1
+    for k in range(int(minutes * 60 / every_s) + 1):
+        t = T0 + timedelta(seconds=every_s * k)
+        if k and (k * every_s) % (leg_min * 60) == 0:
+            direction = -direction
+        if k:
+            nm = speed_kn * every_s / 3600
+            lon += direction * nm / (60 * math.cos(math.radians(lat)))
+        pts.append((lat, lon, t))
+    return pts
+
+
+def history(points) -> ShipHistory:
+    h = ShipHistory()
+    for lat, lon, t in points:
+        h.add(lat, lon, t)
+    return h
+
+
+def track(points, ship_type: int | None, mmsi: int = 1, depth: float | None = 80.0) -> Track:
+    lat, lon, t = points[-1]
+    return Track(
+        mmsi=mmsi,
+        ship_name="SHIP",
+        latitude=lat,
+        longitude=lon,
+        sog=3.5,
+        cog=90,
+        true_heading=511,
+        navigational_status=0,
+        last_seen=t,
+        ship_type=ship_type,
+        ship_type_label={70: "Cargo", 30: "Fishing"}.get(ship_type or 0, ""),
+        depth_m=depth,
+    )
+
+
+def test_a_trawler_towing_at_3_5_kn_is_trawling_like():
+    pts = towing(60, 3.5)
+    assert (trawling_share(pts, CFG) or 0) > 0.9
+    mon = BehaviourMonitor(CFG, AlertEngine([]))
+    assert mon.is_trawling(track(pts, 30), history(pts))
+
+
+def test_a_cargo_transit_and_a_ship_at_anchor_are_not():
+    mon = BehaviourMonitor(CFG, AlertEngine([]))
+    transit = towing(60, 12.0, leg_min=999)  # straight line at 12 kn
+    anchored = towing(60, 0.0)
+    assert not mon.is_trawling(track(transit, 70), history(transit))
+    assert not mon.is_trawling(track(anchored, 70), history(anchored))
+
+
+def test_too_little_history_or_very_shallow_water_says_no():
+    mon = BehaviourMonitor(CFG, AlertEngine([]))
+    short = towing(15, 3.5)  # 15 min < min_span_min
+    assert trawling_share(short, CFG) is None
+    assert not mon.is_trawling(track(short, 30), history(short))
+    pts = towing(60, 3.5)
+    assert not mon.is_trawling(track(pts, 30, depth=5.0), history(pts))  # harbour-shallow
+
+
+def test_a_declared_cargo_ship_trawling_for_an_hour_raises_one_mismatch():
+    engine = AlertEngine([])
+    mon = BehaviourMonitor(CFG, engine)
+    pts = towing(130, 3.5)
+    alerts = []
+    for i in range(60, len(pts), 10):  # flag on from the first full hour, then 70 min more
+        alerts += mon.on_track(track(pts[: i + 1], 70), True)
+    assert [a.kind for a in alerts] == ["type_mismatch"]
+    assert "declared cargo" in alerts[0].message and "trawling" in alerts[0].message
+
+
+def test_a_declared_fishing_vessel_or_an_interrupted_pattern_raises_nothing():
+    mon = BehaviourMonitor(CFG, AlertEngine([]))
+    pts = towing(130, 3.5)
+    assert all(mon.on_track(track(pts[: i + 1], 30), True) == [] for i in range(60, len(pts), 10))
+    # A cargo ship whose pattern stops every 25 min never reaches the hour.
+    mon2 = BehaviourMonitor(CFG, AlertEngine([]))
+    out = []
+    for i in range(60, len(pts), 10):
+        on = ((i - 60) // 10) % 6 != 5  # 5 checks on (25 min), then one off
+        out += mon2.on_track(track(pts[: i + 1], 70, mmsi=2), on)
+    assert out == []

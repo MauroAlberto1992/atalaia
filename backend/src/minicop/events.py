@@ -56,6 +56,8 @@ class Track(BaseModel):
     ship_type_label: str = ""
     draught_m: float | None = None
     depth_m: float | None = None
+    # Phase 17b: recent history mostly at trawling speed (a hint, not a verdict).
+    trawling: bool = False
     stale: bool = False  # no report for STALE_AFTER (phase 5)
     distance_nm: float = 0.0  # over the stored history
     avg_speed_kn: float = 0.0

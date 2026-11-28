@@ -45,6 +45,8 @@ class AlertKind(StrEnum):
     IMPOSSIBLE_POSITION = "impossible_position"
     # Declared static data no ship of that kind could have (phase 17b).
     IMPLAUSIBLE_STATIC = "implausible_static"
+    # Trawling-like behaviour by a ship declared as cargo or tanker (phase 17b).
+    TYPE_MISMATCH = "type_mismatch"
 
 
 class Alert(BaseModel):

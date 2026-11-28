@@ -22,6 +22,7 @@ const GROUP_OF: Record<Alert["kind"], AlertGroup> = {
   dark_in_zone: "zones",
   impossible_position: "behaviour",
   implausible_static: "behaviour",
+  type_mismatch: "behaviour",
 };
 
 export function groupOf(alert: Alert): AlertGroup {

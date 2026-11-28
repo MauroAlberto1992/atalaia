@@ -20,3 +20,20 @@ coast_margin_m = 500
 #   Maritime vessel review); Queen Mary 2 about 10 m. 15 m leaves a wide margin.
 max_draught_m = 25.0
 max_draught_passenger_m = 15.0   # ship type codes 60-69
+
+[fishing]
+# "Behaviour compatible with trawling" (phase 17b): over the last `window_min`,
+# most of the time spent at trawling speed. Source for the speed band: Bastardie
+# et al., PLOS ONE 2016 ("trawls are often characterized by slow, steady speeds
+# between 2.5 and 5.5 knots", ~83% accuracy against expert labels). The same
+# literature (NOAA, Cefas, ICES) warns that speed rules misrepresent gears other
+# than bottom trawl: this flag says "compatible with trawling", nothing more.
+window_min = 60          # look at the last hour of the ship's own history
+min_span_min = 30        # ...and only if it covers at least half an hour
+speed_min_kn = 2.5
+speed_max_kn = 5.5
+min_share = 0.7          # share of the time (between reports) in the speed band
+min_depth_m = 10         # not in harbours or very shallow water (depth unknown: allowed)
+# Declared type mismatch: trawling-like behaviour this long by a ship declared
+# as cargo (70-79) or tanker (80-89).
+mismatch_after_min = 60
