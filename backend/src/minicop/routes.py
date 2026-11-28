@@ -43,6 +43,19 @@ def thin(points: list[RoutePoint], cap: int = MAX_POINTS) -> tuple[list[RoutePoi
     return [points[round(i * step)] for i in range(cap)], True
 
 
+def thin_segments(
+    segments: list[list[RoutePoint]], cap: int = MAX_POINTS
+) -> tuple[list[list[RoutePoint]], bool]:
+    """Thin already-split segments to about `cap` points in total, each in
+    proportion to its size and keeping its endpoints, so thinning can never
+    create a gap that wasn't there."""
+    total = sum(len(s) for s in segments)
+    if total <= cap:
+        return segments, False
+    out = [thin(s, max(2, round(cap * len(s) / total)))[0] for s in segments]
+    return out, True
+
+
 def split_segments(
     points: list[RoutePoint], max_gap: timedelta = MAX_GAP
 ) -> list[list[RoutePoint]]:

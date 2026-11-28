@@ -26,6 +26,16 @@ class _Point:
     dist_from_prev_nm: float  # kept so it can be subtracted when the point before is evicted
 
 
+def _consistent(points: list[_Point]) -> bool:
+    """Consecutive points could be one ship: no hop faster than MAX_SPEED_KN."""
+    for a, b in zip(points, points[1:], strict=False):
+        d = haversine_nm(a.lat, a.lon, b.lat, b.lon)
+        hours = (b.t - a.t).total_seconds() / 3600
+        if d >= JITTER_NM and (hours <= 0 or d / hours > MAX_SPEED_KN):
+            return False
+    return True
+
+
 class AddResult(Enum):
     ADDED = "added"
     JITTER = "jitter"  # too close to the last point: not part of the route
@@ -49,7 +59,8 @@ class ShipHistory:
         self._points: deque[_Point] = deque()
         self._max_points = max_points
         self._distance_nm = 0.0
-        self._jumps = 0
+        # Consecutive rejected positions ("glitches") since the last accepted one.
+        self._rejected: list[_Point] = []
 
     def add(self, lat: float, lon: float, t: datetime) -> AddResult:
         if not self._points:
@@ -63,16 +74,18 @@ class ShipHistory:
 
         hours = (t - last.t).total_seconds() / 3600
         if hours <= 0 or d / hours > MAX_SPEED_KN:
-            self._jumps += 1
-            if self._jumps < MAX_CONSECUTIVE_JUMPS:
+            self._rejected = [*self._rejected, _Point(lat, lon, t, 0.0)][-MAX_CONSECUTIVE_JUMPS:]
+            if len(self._rejected) < MAX_CONSECUTIVE_JUMPS or not _consistent(self._rejected):
                 log.info("Rejected position jump: %.2f nm in %.0f s", d, hours * 3600)
                 return AddResult.JUMP
-            # Several "glitches" in a row agree with each other, so it was the
-            # old position that was wrong (or a long gap). Accept the new one,
-            # but don't count the jump as distance travelled.
+            # Several "glitches" in a row agree with EACH OTHER (a plausible
+            # track among themselves), so it was the old position that was
+            # wrong (or a long gap). Accept the new one, without counting the
+            # jump as distance. Before the review, any third jump was accepted,
+            # even three random positions 50 nm apart.
             d = 0.0
 
-        self._jumps = 0
+        self._rejected = []
         self._points.append(_Point(lat, lon, t, d))
         self._distance_nm += d
         if len(self._points) > self._max_points:

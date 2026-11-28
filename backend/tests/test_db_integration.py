@@ -222,3 +222,87 @@ def test_drawn_areas_round_trip():
             await pool.close()
 
     run(body())
+
+
+def _track(mmsi: int, s: int, name: str = "OK") -> Track:
+    return Track(
+        mmsi=mmsi,
+        ship_name=name,
+        latitude=37.0,
+        longitude=-8.0 + s * 0.001,
+        sog=6,
+        cog=90,
+        true_heading=511,
+        navigational_status=0,
+        last_seen=T0 + timedelta(seconds=10 * s),
+    )
+
+
+def test_a_batch_the_database_refuses_is_dropped_and_recording_goes_on():
+    """Review fix: a bad row (NUL in a name) used to be retried forever."""
+
+    async def body():
+        conn = await fresh_connection()
+        recorder = Recorder(DSN, retention_days=30)
+        recorder.enqueue(_track(263000010, 0, name="BAD\x00NAME"))
+        task = asyncio.create_task(recorder.run())
+        try:
+            for _ in range(100):
+                if recorder.rejected:
+                    break
+                await asyncio.sleep(0.1)
+            assert recorder.rejected == 1
+            recorder.enqueue(_track(263000011, 1))
+            for _ in range(100):
+                if recorder.written:
+                    break
+                await asyncio.sleep(0.1)
+            assert recorder.written == 1
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await conn.close()
+
+    run(body())
+
+
+def test_shutdown_writes_what_is_buffered():
+    """Review fix: cancelling the recorder used to drop the buffered rows."""
+
+    async def body():
+        conn = await fresh_connection()
+        recorder = Recorder(DSN, retention_days=30)
+        task = asyncio.create_task(recorder.run())
+        try:
+            for _ in range(100):
+                if recorder.connected:
+                    break
+                await asyncio.sleep(0.1)
+            for s in range(5):
+                recorder.buffer.add(_track(263000020, s))  # no wake-up: still buffered
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            assert await conn.fetchval("SELECT count(*) FROM positions") == 5
+        finally:
+            await conn.close()
+
+    run(body())
+
+
+def test_retention_is_validated_and_replaced_atomically():
+    async def body():
+        conn = await fresh_connection()
+        try:
+            await migrate(conn)
+            with pytest.raises(ValueError):
+                await set_retention(conn, 0)
+            await set_retention(conn, 7)
+            n = await conn.fetchval(
+                "SELECT count(*) FROM timescaledb_information.jobs"
+                " WHERE proc_name = 'policy_retention'"
+            )
+            assert n == 1
+        finally:
+            await conn.close()
+
+    run(body())

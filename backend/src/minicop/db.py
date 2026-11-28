@@ -43,6 +43,12 @@ async def migrate(conn: asyncpg.Connection, directory: Path = MIGRATIONS_DIR) ->
 
 
 async def set_retention(conn: asyncpg.Connection, days: int) -> None:
-    """(Re)apply the retention policy, so changing the setting takes effect."""
-    await conn.execute("SELECT remove_retention_policy('positions', if_exists => true)")
-    await conn.execute("SELECT add_retention_policy('positions', make_interval(days => $1))", days)
+    """(Re)apply the retention policy, so changing the setting takes effect.
+    In one transaction: a failing add must not leave the table with no policy."""
+    if days < 1:
+        raise ValueError(f"retention must be at least 1 day, got {days}")
+    async with conn.transaction():
+        await conn.execute("SELECT remove_retention_policy('positions', if_exists => true)")
+        await conn.execute(
+            "SELECT add_retention_policy('positions', make_interval(days => $1))", days
+        )

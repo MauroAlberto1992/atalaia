@@ -13,7 +13,15 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from pydantic import BaseModel
 
 from minicop.alerts import Alert, AlertEngine, AlertKind
@@ -38,7 +46,14 @@ from minicop.hub import Hub
 from minicop.ingest import IngestStatus, run_ingestion
 from minicop.ports import load_ports
 from minicop.recorder import Recorder
-from minicop.routes import MAX_POINTS, RoutePoint, RouteStats, route_stats, split_segments, thin
+from minicop.routes import (
+    MAX_POINTS,
+    RoutePoint,
+    RouteStats,
+    route_stats,
+    split_segments,
+    thin_segments,
+)
 from minicop.sensors import DroneSimulator, SensorsConfig, load_sensors_config
 from minicop.state import TrackStore
 from minicop.user_zones import (
@@ -313,6 +328,12 @@ class Runtime:
     zone_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
+# asyncpg's InterfaceError family (a dead pooled connection after a DB restart,
+# an argument it can't send) is not a PostgresError: it gave 500s (review).
+DB_ERRORS = (OSError, asyncpg.PostgresError, asyncpg.InterfaceError)
+MAX_MMSI = 999_999_999  # MMSIs are 9 digits; larger didn't fit the int column (500)
+
+
 class ZoneCreated(BaseModel):
     zone: Zone
     saved: bool  # False without a database: the area is lost on restart
@@ -399,7 +420,10 @@ def _recorder_from_env() -> Recorder | None:
     dsn = os.getenv("DATABASE_URL", "").strip()
     if not dsn:
         return None
-    return Recorder(dsn, retention_days=int(os.getenv("MINICOP_RETENTION_DAYS", "30")))
+    days = int(os.getenv("MINICOP_RETENTION_DAYS", "30"))
+    if days < 1:  # 0 would drop every chunk but today's (review)
+        raise ValueError(f"MINICOP_RETENTION_DAYS must be at least 1, got {days}")
+    return Recorder(dsn, retention_days=days)
 
 
 def _recorder_health(recorder: Recorder | None) -> dict[str, object]:
@@ -629,20 +653,26 @@ def create_app(
         return db
 
     @app.get("/tracks/{mmsi}/route")
-    async def route(mmsi: int, hours: int = Query(24, ge=1, le=168)) -> RouteResponse:
+    async def route(
+        mmsi: int = Path(ge=0, le=MAX_MMSI), hours: int = Query(24, ge=1, le=168)
+    ) -> RouteResponse:
         """Recorded route of one ship over the last `hours`, split at gaps."""
         try:
             points = await history_db().route(mmsi, window_start(datetime.now(UTC), hours))
-        except (OSError, asyncpg.PostgresError) as exc:
+        except DB_ERRORS as exc:
             raise HTTPException(503, f"Database unavailable: {exc}") from exc
-        points, thinned = thin(points, MAX_POINTS)
-        segments = split_segments(points)
+        # Gaps and stats from ALL points; thinning only for drawing. Thinning
+        # first made a continuous track look gappy and wrong in distance and
+        # speed (found in review).
+        full = split_segments(points)
+        stats = route_stats(full)
+        segments, thinned = thin_segments(full, MAX_POINTS)
         return RouteResponse(
             mmsi=mmsi,
             hours=hours,
             thinned=thinned,
             segments=segments,
-            stats=route_stats(segments),
+            stats=stats,
         )
 
     @app.get("/ships")
@@ -650,7 +680,7 @@ def create_app(
         """Ships recorded in the last `hours`, including ones no longer live."""
         try:
             return await history_db().ships(window_start(datetime.now(UTC), hours))
-        except (OSError, asyncpg.PostgresError) as exc:
+        except DB_ERRORS as exc:
             raise HTTPException(503, f"Database unavailable: {exc}") from exc
 
     @app.get("/tracks/{mmsi}/history")

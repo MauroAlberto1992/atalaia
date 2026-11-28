@@ -47,9 +47,24 @@ class ShipRow(NamedTuple):
     """Per-ship data written to the ships table (phase 17a adds type and draught)."""
 
     name: str
-    seen: datetime
+    seen: datetime  # latest report in the buffer
     ship_type: int | None = None
     draught_m: float | None = None
+    first_seen: datetime | None = None  # earliest report in the buffer (None = seen)
+
+
+def _merge(old: ShipRow | None, new: ShipRow) -> ShipRow:
+    """Combine two entries for one ship: the newest known name/type/draught
+    (empty or None means "not known", never "erase"), latest seen, earliest first_seen."""
+    if old is None:
+        return new
+    return ShipRow(
+        name=new.name or old.name,
+        seen=max(old.seen, new.seen),
+        ship_type=new.ship_type if new.ship_type is not None else old.ship_type,
+        draught_m=new.draught_m if new.draught_m is not None else old.draught_m,
+        first_seen=min(old.first_seen or old.seen, new.first_seen or new.seen),
+    )
 
 
 class RecordBuffer:
@@ -76,21 +91,14 @@ class RecordBuffer:
                 track.ais_class,
             )
         )
-        # Keep the last *known* name: many reports carry no name, and an empty
-        # one must not replace a real one (the SQL upsert only protects names
-        # already in the table, not a ship first written in this batch).
-        previous = self._names.get(track.mmsi)
-        name = track.ship_name or (previous[0] if previous else "")
-        # Same for static data (phase 17a): None means "not known", not "erase".
-        self._names[track.mmsi] = ShipRow(
-            name,
-            track.last_seen,
-            track.ship_type
-            if track.ship_type is not None
-            else (previous.ship_type if previous else None),
-            track.draught_m
-            if track.draught_m is not None
-            else (previous.draught_m if previous else None),
+        # Keep the last *known* name and static data: many reports carry none,
+        # and an empty one must not replace a real one (the SQL upsert only
+        # protects values already in the table, not a ship first written in
+        # this batch). The earliest report gives first_seen (it used to be the
+        # latest one, wrong after a database outage: found in review).
+        self._names[track.mmsi] = _merge(
+            self._names.get(track.mmsi),
+            ShipRow(track.ship_name, track.last_seen, track.ship_type, track.draught_m),
         )
 
     def take(self, n: int) -> tuple[list[PositionRow], dict[int, ShipRow]]:
@@ -107,8 +115,11 @@ class RecordBuffer:
                 self.dropped += 1
                 continue  # the buffer is full of newer rows: drop this old one
             self._rows.appendleft(row)
+        # Merge field by field: setdefault kept a newer, emptier entry and lost
+        # the name/type of a ship first seen in the failed batch (review).
         for mmsi, value in names.items():
-            self._names.setdefault(mmsi, value)
+            current = self._names.get(mmsi)
+            self._names[mmsi] = _merge(value, current) if current else value
 
     def __len__(self) -> int:
         return len(self._rows)
@@ -122,6 +133,7 @@ class Recorder:
         self._wake = asyncio.Event()
         self.connected = False
         self.written = 0
+        self.rejected = 0  # rows in batches the database refused as bad data
 
     def enqueue(self, track: Track) -> None:
         """Called by the state task. Never waits."""
@@ -141,17 +153,46 @@ class Recorder:
                     self.connected = True
                     backoff.reset()
                     log.info("Recorder connected to the database")
-                    await self._write_loop(conn)
+                    try:
+                        await self._write_loop(conn)
+                    except asyncio.CancelledError:
+                        await self._final_flush(conn)  # shutdown: one bounded last write
+                        raise
                 finally:
                     self.connected = False
-                    await conn.close(timeout=5)
+                    # Never let a failing close replace the original exception:
+                    # a swallowed cancellation kept the recorder looping and
+                    # hung shutdown (found in review).
+                    with contextlib.suppress(Exception):
+                        await conn.close(timeout=5)
             except asyncio.CancelledError:
+                if len(self.buffer):
+                    log.warning("Recorder stopped with %d rows not written", len(self.buffer))
                 raise
             except Exception as exc:  # connection refused, DB restart, ...
                 log.warning("Recorder database error: %r", exc)
             delay = backoff.next()
             log.info("Recorder reconnecting in %.1f s (%d rows buffered)", delay, len(self.buffer))
             await asyncio.sleep(delay)
+
+    async def _final_flush(self, conn: asyncpg.Connection, timeout_s: float = 5.0) -> None:
+        """On shutdown, try to write what is buffered (bounded), and say what
+        could not be written instead of losing it silently."""
+        in_flight = 0
+        try:
+            async with asyncio.timeout(timeout_s):
+                while len(self.buffer):
+                    rows, names = self.buffer.take(BATCH_ROWS)
+                    in_flight = len(rows)
+                    await self._write(conn, rows, names)
+                    self.written += in_flight
+                    in_flight = 0
+        except Exception as exc:
+            log.warning(
+                "Recorder final flush incomplete (%r): %d rows not written",
+                exc,
+                len(self.buffer) + in_flight,
+            )
 
     async def _write_loop(self, conn: asyncpg.Connection) -> None:
         while True:
@@ -164,8 +205,21 @@ class Recorder:
                 started = time.monotonic()
                 try:
                     await self._write(conn, rows, names)
+                except (asyncpg.DataError, asyncpg.IntegrityConstraintViolationError) as exc:
+                    # Bad data, not a bad connection: retrying the same batch
+                    # failed forever and stopped all recording (found in review).
+                    # The transaction rolled back; drop this batch, keep going.
+                    self.rejected += len(rows)
+                    log.error(
+                        "Recorder dropped a batch of %d rows the database refused: %r "
+                        "| first row: %.200r",
+                        len(rows),
+                        exc,
+                        rows[0] if rows else None,
+                    )
+                    continue
                 except BaseException:
-                    self.buffer.put_back(rows, names)  # nothing is lost on a failed write
+                    self.buffer.put_back(rows, names)  # connection lost: nothing is lost
                     raise
                 self.written += len(rows)
                 log.debug("Wrote %d rows in %.3f s", len(rows), time.monotonic() - started)
@@ -184,7 +238,7 @@ class Recorder:
                 await conn.executemany(
                     """
                     INSERT INTO ships (mmsi, name, first_seen, last_seen, ship_type, draught_m)
-                    VALUES ($1, $2, $3, $3, $4, $5)
+                    VALUES ($1, $2, $3, $4, $5, $6)
                     ON CONFLICT (mmsi) DO UPDATE SET
                         name = COALESCE(NULLIF(EXCLUDED.name, ''), ships.name),
                         first_seen = LEAST(ships.first_seen, EXCLUDED.first_seen),
@@ -192,5 +246,8 @@ class Recorder:
                         ship_type = COALESCE(EXCLUDED.ship_type, ships.ship_type),
                         draught_m = COALESCE(EXCLUDED.draught_m, ships.draught_m)
                     """,
-                    [(mmsi, r.name, r.seen, r.ship_type, r.draught_m) for mmsi, r in names.items()],
+                    [
+                        (mmsi, r.name, r.first_seen or r.seen, r.seen, r.ship_type, r.draught_m)
+                        for mmsi, r in names.items()
+                    ],
                 )
