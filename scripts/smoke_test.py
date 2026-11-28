@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 
 from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+from websockets.typing import Origin
 
 
 def get(url: str) -> tuple[int, bytes]:
@@ -50,11 +52,20 @@ async def main(base: str) -> None:
     assert status == 200 and "tracks" in health, f"bad /api/health: {health}"
     print(f"ok  /api/health  {health}")
 
+    # /live only accepts this site's own pages (security): send the Origin a
+    # browser would send, and check that another site's is refused.
     ws_url = base.replace("http", "ws", 1) + "/live"
-    async with connect(ws_url, open_timeout=10) as ws:
+    async with connect(ws_url, open_timeout=10, origin=Origin(base)) as ws:
         first = json.loads(await asyncio.wait_for(ws.recv(), 10))
     assert first["type"] == "snapshot", f"expected snapshot, got {first['type']}"
     print(f"ok  /live  snapshot with {len(first['tracks'])} tracks")
+    try:
+        async with connect(ws_url, open_timeout=10, origin=Origin("http://evil.example")):
+            pass
+        raise AssertionError("/live accepted another site's Origin")
+    except InvalidStatus as e:
+        assert e.response.status_code == 403, f"foreign Origin got {e.response.status_code}"
+    print("ok  /live  refuses another site's Origin (403)")
 
 
 if __name__ == "__main__":
