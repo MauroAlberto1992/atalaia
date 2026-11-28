@@ -10,3 +10,13 @@ draught_margin_m = 3.0
 # within this radius), depth and "on land" can't be told reliably. Positions
 # there raise nothing.
 coast_margin_m = 500
+
+# Implausible declared static data (phase 17b). Declared draught beyond what any
+# ship of that kind draws means the AIS data is wrong (e.g. 17a evaluation: a
+# Tagus ferry declaring 24.8 m). Sources:
+# - the deepest-draught ships ever built, the TI-class supertankers, draw 24.5 m
+#   (Wikipedia "TI-class supertanker"; Wärtsilä encyclopedia, scantling draught 24.50 m);
+# - the largest cruise ship, Icon of the Seas, draws 9.25 m (Wikipedia; Baird
+#   Maritime vessel review); Queen Mary 2 about 10 m. 15 m leaves a wide margin.
+max_draught_m = 25.0
+max_draught_passenger_m = 15.0   # ship type codes 60-69

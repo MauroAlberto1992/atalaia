@@ -43,6 +43,8 @@ class AlertKind(StrEnum):
     DARK_IN_ZONE = "dark_in_zone"
     # Environmental context (context.py): a position the seabed says is wrong.
     IMPOSSIBLE_POSITION = "impossible_position"
+    # Declared static data no ship of that kind could have (phase 17b).
+    IMPLAUSIBLE_STATIC = "implausible_static"
 
 
 class Alert(BaseModel):

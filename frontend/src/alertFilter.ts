@@ -21,6 +21,7 @@ const GROUP_OF: Record<Alert["kind"], AlertGroup> = {
   dark_vessel: "system",
   dark_in_zone: "zones",
   impossible_position: "behaviour",
+  implausible_static: "behaviour",
 };
 
 export function groupOf(alert: Alert): AlertGroup {

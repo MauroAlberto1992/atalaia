@@ -26,6 +26,31 @@ DEFAULT_CONTEXT_FILE = BACKEND_DIR / "config" / "context.toml"
 class ContextConfig(BaseModel):
     draught_margin_m: float
     coast_margin_m: float
+    max_draught_m: float = 25.0
+    max_draught_passenger_m: float = 15.0
+
+
+def implausible_static(track: Track, cfg: ContextConfig) -> str | None:
+    """Why the ship's declared static data can't be right, or None (phase 17b).
+    About the data, not the ship: worded as "looks wrong", never an accusation."""
+    d = track.draught_m
+    if d is None:
+        return None
+    if d > cfg.max_draught_m:
+        return (
+            f"declared draught {d:.1f} m is deeper than any ship afloat "
+            f"(the largest tankers draw ~24.5 m)"
+        )
+    if (
+        track.ship_type is not None
+        and 60 <= track.ship_type <= 69
+        and d > cfg.max_draught_passenger_m
+    ):
+        return (
+            f"declared draught {d:.1f} m for a passenger vessel "
+            f"(the largest cruise ships draw ~10 m)"
+        )
+    return None
 
 
 def load_context_config(path: Path = DEFAULT_CONTEXT_FILE) -> ContextConfig:
@@ -90,8 +115,29 @@ class ContextMonitor:
         self._ports = [z for z in zones if z.kind == "port"]
         self._alerts = alerts
         self._flagged: set[int] = set()  # in an "impossible" episode: alert once
+        self._static_flagged: set[int] = set()  # implausible static data: once per ship
 
     def on_track(self, track: Track) -> list[Alert]:
+        return self._check_static(track) + self._check_position(track)
+
+    def _check_static(self, track: Track) -> list[Alert]:
+        if track.mmsi in self._static_flagged:
+            return []
+        reason = implausible_static(track, self.cfg)
+        if reason is None:
+            return []
+        self._static_flagged.add(track.mmsi)
+        name = track.ship_name or str(track.mmsi)
+        return [
+            self._alerts.record(
+                AlertKind.IMPLAUSIBLE_STATIC,
+                track,
+                track.last_seen,
+                f"{name}: declared AIS data looks wrong, {reason}.",
+            )
+        ]
+
+    def _check_position(self, track: Track) -> list[Alert]:
         if self.bathymetry is None:
             return []
         reason = judge(track, self.bathymetry, self.cfg, self._ports)
@@ -115,3 +161,4 @@ class ContextMonitor:
 
     def on_removed(self, mmsi: int) -> None:
         self._flagged.discard(mmsi)
+        self._static_flagged.discard(mmsi)

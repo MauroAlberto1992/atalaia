@@ -42,7 +42,7 @@ export interface Alert {
   id: number;
   kind: "enter" | "exit" | "speeding" | "dark" | "loitering" | "rendezvous" | "reappeared" | "spoofing"
     | "coverage_lost" | "coverage_restored" | "dark_vessel" | "dark_in_zone"
-    | "impossible_position";
+    | "impossible_position" | "implausible_static";
   mmsi: number;
   ship_name: string;
   zone: string | null; // null for behavioural anomalies

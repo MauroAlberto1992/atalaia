@@ -24,6 +24,7 @@ const ICON: Record<Alert["kind"], string> = {
   dark_vessel: "◆",
   dark_in_zone: "◆",
   impossible_position: "⛔",
+  implausible_static: "?",
 };
 
 const GROUP_LABEL: Record<AlertGroup, string> = { zones: "Zones", behaviour: "Behaviour", system: "System" };
