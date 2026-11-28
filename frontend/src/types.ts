@@ -24,7 +24,6 @@ export interface Track {
 // GeoJSON order: longitude first.
 export type LngLat = [number, number];
 
-// Messages sent by WS /live.
 export type Corner = [number, number]; // [lat, lon], backend/config order
 
 // Mirrors backend/src/minicop/zones.py::Zone.
@@ -54,6 +53,7 @@ export interface Alert {
   lon?: number | null;
 }
 
+// Messages sent by WS /live.
 export type LiveMessage =
   | { type: "snapshot"; tracks: Track[]; alerts: Alert[]; sensor?: SensorSweep | null; dark?: DarkTrack[] }
   | { type: "sensor"; sweep: SensorSweep }

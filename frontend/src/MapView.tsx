@@ -222,14 +222,24 @@ export function MapView() {
         layout: { "text-field": ["get", "name"], "text-size": 10 },
         paint: { "text-color": ZONE_COLOR, "text-halo-color": "#0c1220", "text-halo-width": 1.5 },
       });
-      const loadZones = () =>
-        fetch("/api/zones")
-          .then((r) => r.json())
-          .then((zones: Zone[]) => {
+      // Requests can overlap (a "zones" message right after a snapshot): only
+      // the latest one's answer is drawn, or a slow old answer could bring back
+      // a deleted area (review).
+      let zonesRequest = 0;
+      const loadZones = () => {
+        const mine = ++zonesRequest;
+        return fetch("/api/zones")
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json() as Promise<Zone[]>;
+          })
+          .then((zones) => {
+            if (mine !== zonesRequest) return;
             void (map.getSource("zones") as GeoJSONSource).setData(zonesGeoJSON(zones));
             void (map.getSource("zone-labels") as GeoJSONSource).setData(zoneLabelPoints(zones));
           })
           .catch(() => {});
+      };
       void loadZones();
 
       // Depth shading (phase 17a): one image per bathymetry grid, hidden until toggled.
@@ -285,6 +295,9 @@ export function MapView() {
       const zonePopup = new Popup({ closeButton: true, className: "contact-popup" });
       map.on("click", "zones-fill", (e: MapLayerMouseEvent) => {
         if (useTrackStore.getState().drawing) return;
+        // A ship or contact on top gets the click: the area's Delete popup
+        // used to open as well, right next to the contact's details (review).
+        if (map.queryRenderedFeatures(e.point, { layers: ["ships", "dark-tracks"] }).length) return;
         const p = e.features?.[0]?.properties as { name: string; kind: string; source: string } | undefined;
         if (!p || p.source !== "user") return;
         zonePopup.setLngLat(e.lngLat).setDOMContent(zonePopupContent(p.name, p.kind, zonePopup)).addTo(map);
@@ -405,8 +418,13 @@ export function MapView() {
         const mmsi = e.features?.[0]?.properties.mmsi as number | undefined;
         if (mmsi !== undefined) useTrackStore.getState().select(mmsi);
       });
-      map.on("mouseenter", "ships", () => (map.getCanvas().style.cursor = "pointer"));
-      map.on("mouseleave", "ships", () => (map.getCanvas().style.cursor = ""));
+      // While drawing, the crosshair stays: hovering a ship used to replace it (review).
+      const drawingCursor = () => {
+        const st = useTrackStore.getState();
+        return st.drawing && !st.draftClosed ? "crosshair" : null;
+      };
+      map.on("mouseenter", "ships", () => (map.getCanvas().style.cursor = drawingCursor() ?? "pointer"));
+      map.on("mouseleave", "ships", () => (map.getCanvas().style.cursor = drawingCursor() ?? ""));
 
       // Push store changes into the map. subscribe() runs outside React's
       // render cycle: the map is updated directly, nothing re-renders.
@@ -483,7 +501,16 @@ export function MapView() {
       map.once("remove", unsubscribe);
     });
 
-    return () => map.remove();
+    // The "sensor-confirmed" ring depends on the clock (2 min), not only on
+    // store changes: redraw the ships every 10 s so it goes away on a quiet feed.
+    const ringTimer = window.setInterval(() => {
+      const src = map.getSource<GeoJSONSource>("ships");
+      if (src) void src.setData(toGeoJSON(useTrackStore.getState().tracks));
+    }, 10_000);
+    return () => {
+      window.clearInterval(ringTimer);
+      map.remove();
+    };
   }, []);
 
   return <div ref={container} className="map" />;

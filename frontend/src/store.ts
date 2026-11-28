@@ -22,11 +22,11 @@ export interface TrackState {
   route: LngLat[]; // route of the selected ship only
   alerts: Alert[]; // newest first
   unseen: number; // alerts received live since the user last looked
-  homeRequests: number;
+  homeRequests: number; // incremented by the "whole area" button; the map frames the area
   zonesVersion: number; // bumped when /live says the drawn areas changed: refetch
   drawing: boolean; // the operator is drawing an area (phase 16)
   draft: Corner[]; // its points so far, [lat, lon]
-  draftClosed: boolean; // closed: waiting for a name and a kind // incremented by the "whole area" button; the map frames the area
+  draftClosed: boolean; // closed: waiting for a name and a kind
   focus: LngLat | null; // map flies here when this changes (new array = new request)
   // Phase 14: recorded history for the selected ship.
   window: HistoryWindow; // "live" = in-memory route (as before), else hours from the DB
@@ -135,7 +135,11 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
       // The selected ship may be gone (removed, or missing from a new snapshot).
       // A ship picked from the recorded history is meant to be off the live map.
       if (s.selected !== null && !(s.selected in tracks) && s.historyShip === null)
-        return { tracks, alerts, unseen, ...sensorPart, ...zonesPart, selected: null, route: [] };
+        // Also drop its recorded route: it stayed drawn with no panel to close it.
+        return {
+          tracks, alerts, unseen, ...sensorPart, ...zonesPart,
+          selected: null, route: [], window: "live" as const, dbRoute: null, dbError: null,
+        };
       return {
         tracks,
         alerts,
@@ -161,7 +165,8 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
       if (alert.lat != null && alert.lon != null) set({ focus: [alert.lon, alert.lat] });
       return;
     }
-    get().select(alert.mmsi);
+    // Already selected: keep its route window (re-selecting reset a 7 d view to Live).
+    if (get().selected !== alert.mmsi) get().select(alert.mmsi);
     set({ focus: [t.longitude, t.latitude] });
   },
 
@@ -182,7 +187,7 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
         if (get().selected === mmsi && get().window === w) set({ dbRoute: route });
       })
       .catch((e: unknown) => {
-        if (get().selected === mmsi && get().window === w) set({ dbError: String(e) });
+        if (get().selected === mmsi && get().window === w) set({ dbError: e instanceof Error ? e.message : String(e) });
       });
   },
 
@@ -212,7 +217,15 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
   },
   goHome: () => set((s) => ({ homeRequests: s.homeRequests + 1 })),
   startDraw: () => set({ drawing: true, draft: [], draftClosed: false }),
-  addDraftPoint: (p) => set((s) => (s.drawing && !s.draftClosed ? { draft: [...s.draft, p] } : {})),
+  // A double-click also sends two clicks: ignore a point equal to the last one,
+  // or the area got a repeated vertex and the backend refused it (review).
+  addDraftPoint: (p) =>
+    set((s) => {
+      if (!s.drawing || s.draftClosed) return {};
+      const last = s.draft[s.draft.length - 1];
+      if (last && Math.abs(last[0] - p[0]) < 1e-7 && Math.abs(last[1] - p[1]) < 1e-7) return {};
+      return { draft: [...s.draft, p] };
+    }),
   // Closing needs 3 points; the backend checks the rest (crossings, area).
   closeDraft: () => set((s) => (s.draft.length >= 3 ? { draftClosed: true } : {})),
   cancelDraw: () => set({ drawing: false, draft: [], draftClosed: false }),
