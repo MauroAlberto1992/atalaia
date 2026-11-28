@@ -59,6 +59,7 @@ def test_migrations_apply_once():
                 "001_positions.sql",
                 "002_ais_class.sql",
                 "003_user_zones.sql",
+                "004_ship_static.sql",
             ]
             assert await migrate(conn) == []  # idempotent
             hypertables = await conn.fetchval(
@@ -110,6 +111,9 @@ def test_recorder_writes_positions_and_ships():
                     navigational_status=0,
                     last_seen=T0 + timedelta(seconds=10 * s),
                     ais_class="B" if s == 2 else "A",
+                    # Phase 17a: static data; the last report has none and must not erase it.
+                    ship_type=None if s == 2 else 70,
+                    draught_m=None if s == 2 else 10.6,
                 )
             )
         task = asyncio.create_task(recorder.run())
@@ -129,6 +133,7 @@ def test_recorder_writes_positions_and_ships():
             ship = await conn.fetchrow("SELECT * FROM ships WHERE mmsi = 263000001")
             assert ship["name"] == "TEST SHIP"  # empty name didn't overwrite it
             assert ship["last_seen"] == T0 + timedelta(seconds=20)
+            assert ship["ship_type"] == 70 and abs(ship["draught_m"] - 10.6) < 1e-3
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -215,5 +220,89 @@ def test_drawn_areas_round_trip():
             assert await load_user_zones(pool) == []
         finally:
             await pool.close()
+
+    run(body())
+
+
+def _track(mmsi: int, s: int, name: str = "OK") -> Track:
+    return Track(
+        mmsi=mmsi,
+        ship_name=name,
+        latitude=37.0,
+        longitude=-8.0 + s * 0.001,
+        sog=6,
+        cog=90,
+        true_heading=511,
+        navigational_status=0,
+        last_seen=T0 + timedelta(seconds=10 * s),
+    )
+
+
+def test_a_batch_the_database_refuses_is_dropped_and_recording_goes_on():
+    """Review fix: a bad row (NUL in a name) used to be retried forever."""
+
+    async def body():
+        conn = await fresh_connection()
+        recorder = Recorder(DSN, retention_days=30)
+        recorder.enqueue(_track(263000010, 0, name="BAD\x00NAME"))
+        task = asyncio.create_task(recorder.run())
+        try:
+            for _ in range(100):
+                if recorder.rejected:
+                    break
+                await asyncio.sleep(0.1)
+            assert recorder.rejected == 1
+            recorder.enqueue(_track(263000011, 1))
+            for _ in range(100):
+                if recorder.written:
+                    break
+                await asyncio.sleep(0.1)
+            assert recorder.written == 1
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await conn.close()
+
+    run(body())
+
+
+def test_shutdown_writes_what_is_buffered():
+    """Review fix: cancelling the recorder used to drop the buffered rows."""
+
+    async def body():
+        conn = await fresh_connection()
+        recorder = Recorder(DSN, retention_days=30)
+        task = asyncio.create_task(recorder.run())
+        try:
+            for _ in range(100):
+                if recorder.connected:
+                    break
+                await asyncio.sleep(0.1)
+            for s in range(5):
+                recorder.buffer.add(_track(263000020, s))  # no wake-up: still buffered
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            assert await conn.fetchval("SELECT count(*) FROM positions") == 5
+        finally:
+            await conn.close()
+
+    run(body())
+
+
+def test_retention_is_validated_and_replaced_atomically():
+    async def body():
+        conn = await fresh_connection()
+        try:
+            await migrate(conn)
+            with pytest.raises(ValueError):
+                await set_retention(conn, 0)
+            await set_retention(conn, 7)
+            n = await conn.fetchval(
+                "SELECT count(*) FROM timescaledb_information.jobs"
+                " WHERE proc_name = 'policy_retention'"
+            )
+            assert n == 1
+        finally:
+            await conn.close()
 
     run(body())

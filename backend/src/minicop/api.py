@@ -7,20 +7,41 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.requests import Request
 
 from minicop.alerts import Alert, AlertEngine, AlertKind
 from minicop.anomalies import AnomalyConfig, AnomalyDetector, load_anomaly_config
+from minicop.auth import COOKIE, SESSION_TTL_S, Auth, same_origin
+from minicop.bathymetry import ACKNOWLEDGEMENT, Bathymetry, load_bathymetry
 from minicop.config import Area, load_settings
+from minicop.context import ContextMonitor, load_context_config
 from minicop.coverage import CoverageConfig, CoverageMonitor, load_coverage_config
-from minicop.events import PositionEvent, SensorTick, Tick, Track, ZoneAdded, ZoneRemoved
+from minicop.events import (
+    AnyEvent,
+    SensorTick,
+    StaticEvent,
+    Tick,
+    Track,
+    ZoneAdded,
+    ZoneRemoved,
+)
 from minicop.fusion import DarkTrack, FusionEngine
 from minicop.history import HistoryPoint, HistoryStats
 from minicop.history_db import HistoryDB, ShipSeen, window_start
@@ -28,7 +49,14 @@ from minicop.hub import Hub
 from minicop.ingest import IngestStatus, run_ingestion
 from minicop.ports import load_ports
 from minicop.recorder import Recorder
-from minicop.routes import MAX_POINTS, RoutePoint, RouteStats, route_stats, split_segments, thin
+from minicop.routes import (
+    MAX_POINTS,
+    RoutePoint,
+    RouteStats,
+    route_stats,
+    split_segments,
+    thin_segments,
+)
 from minicop.sensors import DroneSimulator, SensorsConfig, load_sensors_config
 from minicop.state import TrackStore
 from minicop.user_zones import (
@@ -46,7 +74,7 @@ EVENT_QUEUE_SIZE = 10_000
 SWEEP_INTERVAL_S = 30
 
 # Positions from ingestion and clock ticks share one queue (single writer).
-EventQueue = asyncio.Queue[PositionEvent | Tick | SensorTick | ZoneAdded | ZoneRemoved]
+EventQueue = asyncio.Queue[AnyEvent]
 
 
 class RouteResponse(BaseModel):
@@ -63,6 +91,11 @@ class HistoryResponse(BaseModel):
     stats: HistoryStats
 
 
+@dataclass
+class ErrorCount:
+    count: int = 0
+
+
 async def run_state(
     events: EventQueue,
     store: TrackStore,
@@ -72,9 +105,14 @@ async def run_state(
     hub: Hub,
     recorder: Recorder | None = None,
     sensor: "SimulatedSensor | None" = None,
+    context: ContextMonitor | None = None,
+    errors: "ErrorCount | None" = None,
 ) -> None:
-    """The only task that mutates the store, the alert engine and the anomaly detector.
-    Publishes every change to the hub."""
+    """The only task that mutates the store (tracks and static data), the alert
+    engine, the anomaly, coverage and context monitors, and the drawn areas.
+    Publishes every change to the hub. An error in one event is logged and
+    counted (`errors`, shown in /health) and the loop goes on."""
+    errors = errors or ErrorCount()
 
     def publish_alerts(alerts: list[Alert]) -> None:
         for alert in alerts:
@@ -83,7 +121,17 @@ async def run_state(
     while True:
         event = await events.get()
         try:
-            if isinstance(event, ZoneAdded):
+            if isinstance(event, StaticEvent):
+                updated = store.apply_static(event)
+                if updated is not None:
+                    hub.publish({"type": "track", "track": updated.model_dump(mode="json")})
+                    # A draught arriving after the position is checked now, not
+                    # at the next report (a silent ship might never send one).
+                    # Not recorded here: that would duplicate a position row;
+                    # the ships table gets it with the next position.
+                    if context is not None:
+                        publish_alerts(context.on_track(updated))
+            elif isinstance(event, ZoneAdded):
                 engine.add_zone(event.zone, store.snapshot())
                 hub.publish({"type": "zones"})  # clients refetch GET /zones
             elif isinstance(event, ZoneRemoved):
@@ -110,6 +158,8 @@ async def run_state(
                         publish_alerts(engine.on_stale(current, event.now))
                 for removed in result.removed_tracks:
                     engine.on_removed(removed.mmsi)
+                    if context is not None:
+                        context.on_removed(removed.mmsi)
                     anomalies.on_removed(removed)
                     hub.publish({"type": "remove", "mmsi": removed.mmsi})
                 anomalies.on_tick(event.now)
@@ -123,6 +173,8 @@ async def run_state(
                     if recorder is not None:
                         recorder.enqueue(track)  # never waits (see recorder.py)
                     publish_alerts(engine.on_track(track))
+                    if context is not None:
+                        publish_alerts(context.on_track(track))
                     restored, in_gap = coverage.on_track(track)
                     publish_alerts(restored)
                     publish_alerts(
@@ -134,6 +186,11 @@ async def run_state(
                 window = timedelta(minutes=anomalies.cfg.spoof_window_min)
                 jumps = store.jumps_since(event.mmsi, event.received_at - window)
                 publish_alerts(anomalies.on_position(event, jumps))
+        except Exception:
+            # One bad event must not kill the only writer: before this, the map
+            # froze silently and /health still said all was well (found in review).
+            log.exception("State task: error handling event, skipped | event: %.200r", event)
+            errors.count += 1
         finally:
             events.task_done()  # lets tests await events.join()
 
@@ -260,6 +317,7 @@ class Runtime:
     alerts: AlertEngine
     anomalies: AnomalyDetector
     coverage: CoverageMonitor
+    context: ContextMonitor
     recorder: Recorder | None  # None when DATABASE_URL is not set
     history_db: HistoryDB | None  # read side of the recorded history (phase 14)
     sensor: SimulatedSensor | None  # SIMULATED drone + fusion (phase 15), off by default
@@ -267,8 +325,24 @@ class Runtime:
     area: Area | None
     # Names of the areas drawn by operators (phase 16). Kept here, under
     # zone_lock, so the API can check names without waiting for the state task.
+    bathymetry: Bathymetry | None = None
+    state_errors: ErrorCount = field(default_factory=ErrorCount)
     user_zone_names: set[str] = field(default_factory=set)
     zone_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+# asyncpg's InterfaceError family (a dead pooled connection after a DB restart,
+# an argument it can't send) is not a PostgresError: it gave 500s (review).
+DB_ERRORS = (OSError, asyncpg.PostgresError, asyncpg.InterfaceError)
+MAX_MMSI = 999_999_999  # MMSIs are 9 digits; larger didn't fit the int column (500)
+
+
+class LoginIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+# Reachable without a session: the login itself, and a bare health check.
+PUBLIC_PATHS = {"/login", "/logout", "/auth/status", "/health"}
 
 
 class ZoneCreated(BaseModel):
@@ -290,10 +364,10 @@ async def load_saved_zones(rt: Runtime) -> None:
                 log.warning("Could not load drawn areas yet: %s", exc)
             else:
                 async with rt.zone_lock:
-                    for zone in zones:
-                        if zone.name not in rt.user_zone_names:
-                            rt.user_zone_names.add(zone.name)
-                            await rt.events.put(ZoneAdded(zone=zone))
+                    new = [z for z in zones if z.name not in rt.user_zone_names]
+                    rt.user_zone_names.update(z.name for z in new)
+                for zone in new:  # outside the lock: this put may wait on a full queue
+                    await rt.events.put(ZoneAdded(zone=zone))
                 log.info("Loaded %d drawn areas", len(zones))
                 return
         await asyncio.sleep(2)
@@ -330,6 +404,22 @@ def _simulated_sensor(enabled: bool | None, cfg: SensorsConfig | None) -> Simula
     )
 
 
+def _area_from_env() -> str:
+    return os.getenv("MINICOP_AREA", "algarve").strip()
+
+
+def _bathymetry_for(area_name: str) -> Bathymetry | None:
+    bathy = load_bathymetry(area_name)
+    if bathy is None:
+        log.warning(
+            "No bathymetry for area '%s': depth and impossible-position checks are off. "
+            "Run: python scripts/fetch_bathymetry.py --area %s",
+            area_name,
+            area_name,
+        )
+    return bathy
+
+
 def _history_db_from_env() -> HistoryDB | None:
     dsn = os.getenv("DATABASE_URL", "").strip()
     return HistoryDB(dsn) if dsn else None
@@ -341,7 +431,10 @@ def _recorder_from_env() -> Recorder | None:
     dsn = os.getenv("DATABASE_URL", "").strip()
     if not dsn:
         return None
-    return Recorder(dsn, retention_days=int(os.getenv("MINICOP_RETENTION_DAYS", "30")))
+    days = int(os.getenv("MINICOP_RETENTION_DAYS", "30"))
+    if days < 1:  # 0 would drop every chunk but today's (review)
+        raise ValueError(f"MINICOP_RETENTION_DAYS must be at least 1, got {days}")
+    return Recorder(dsn, retention_days=days)
 
 
 def _recorder_health(recorder: Recorder | None) -> dict[str, object]:
@@ -363,30 +456,49 @@ def create_app(
     coverage_config: CoverageConfig | None = None,
     simulated_sensor: bool | None = None,
     sensors_config: SensorsConfig | None = None,
+    bathymetry: Bathymetry | None | bool = True,
+    auth: Auth | None = None,
 ) -> FastAPI:
     """ingest=False skips aisstream (and the API key); tests feed
     app.state.runtime.events. zones defaults to config/zones.toml; tests pass their own."""
     # Alert zones from zones.toml, plus port areas from OpenStreetMap (ports.json).
     zone_list = load_zones() + load_ports() if zones is None else zones
+    context_cfg = load_context_config()
     anomaly_cfg = load_anomaly_config() if anomaly_config is None else anomaly_config
     coverage_cfg = load_coverage_config() if coverage_config is None else coverage_config
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings = load_settings() if ingest else None  # fails fast if the API key is missing
+        # After load_settings(), which reads .env. Fails fast on a non-local
+        # bind without a password (security spec).
+        app.state.auth = auth or Auth.from_settings(
+            os.getenv("MINICOP_PASSWORD"), os.getenv("MINICOP_BIND", "127.0.0.1")
+        )
+        # Phase 17a: bathymetry for the configured area. Loaded here, after
+        # load_settings() has read .env: at import time MINICOP_AREA may not be
+        # set yet (found in review). True = load the file if it exists; tests
+        # pass a Bathymetry, or None for none.
+        bathy = (
+            _bathymetry_for(settings.area.name if settings else _area_from_env())
+            if bathymetry is True
+            else bathymetry or None
+        )
         alert_engine = AlertEngine(zone_list)
         rt = Runtime(
             events=asyncio.Queue(maxsize=EVENT_QUEUE_SIZE),
-            store=TrackStore(),
+            store=TrackStore(bathy),
             hub=Hub(),
             alerts=alert_engine,
             anomalies=AnomalyDetector(anomaly_cfg, zone_list, alert_engine),
             coverage=CoverageMonitor(coverage_cfg, alert_engine),
+            context=ContextMonitor(context_cfg, bathy, zone_list, alert_engine),
             recorder=_recorder_from_env(),
             history_db=_history_db_from_env(),
             sensor=_simulated_sensor(simulated_sensor, sensors_config),
             status=IngestStatus(),
             area=settings.area if settings else None,
+            bathymetry=bathy,
         )
         app.state.runtime = rt
         tasks = [
@@ -400,6 +512,8 @@ def create_app(
                     rt.hub,
                     rt.recorder,
                     rt.sensor,
+                    rt.context,
+                    rt.state_errors,
                 )
             ),
             asyncio.create_task(run_clock(rt.events)),
@@ -426,10 +540,75 @@ def create_app(
     def runtime() -> Runtime:
         return cast(Runtime, app.state.runtime)
 
+    def auth_of() -> Auth:
+        return cast(Auth, app.state.auth)
+
+    # ---- login (security spec) ---------------------------------------------------
+
+    @app.middleware("http")
+    async def require_session(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Every HTTP endpoint needs a session, except the login ones and a
+        bare health check. (/live checks it itself: middleware doesn't see
+        WebSockets.)"""
+        if request.url.path in PUBLIC_PATHS or auth_of().valid(request.cookies.get(COOKIE)):
+            return await call_next(request)
+        return JSONResponse({"detail": "Login required"}, status_code=401)
+
+    def client_of(request: Request) -> str:
+        # nginx sets X-Real-IP (and overwrites any sent by the client); the
+        # backend is not published, so the header can't be forged from outside.
+        return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+    @app.get("/auth/status")
+    async def auth_status(request: Request) -> dict[str, bool]:
+        a = auth_of()
+        return {"required": a.enabled, "authenticated": a.valid(request.cookies.get(COOKIE))}
+
+    @app.post("/login")
+    async def login(body: LoginIn, request: Request) -> Response:
+        a = auth_of()
+        if not a.enabled:
+            return JSONResponse({"detail": "Login is off"})
+        client = client_of(request)
+        if a.blocked(client):
+            raise HTTPException(429, "Too many failed logins: wait a minute")
+        # scrypt takes ~50 ms: in a thread, so the live picture keeps flowing.
+        if not await asyncio.to_thread(a.check_password, body.password):
+            a.record_failure(client)
+            await asyncio.sleep(0.5)  # slows guessing a little more
+            raise HTTPException(401, "Wrong password")
+        a.clear_failures(client)
+        response = JSONResponse({"detail": "ok"})
+        https = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
+        response.set_cookie(
+            COOKIE,
+            a.new_session(),
+            max_age=SESSION_TTL_S,
+            httponly=True,  # not readable by page scripts
+            samesite="strict",  # never sent with requests from another site
+            secure=https,
+            path="/",
+        )
+        return response
+
+    @app.post("/logout")
+    async def logout(request: Request) -> Response:
+        auth_of().end_session(request.cookies.get(COOKIE))
+        response = JSONResponse({"detail": "ok"})
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
     @app.get("/health")
-    async def health() -> dict[str, object]:
+    async def health(request: Request) -> dict[str, object]:
+        """Open (Docker's health check uses it), but without a session it only
+        says ok: the counters describe the traffic being watched."""
+        if not auth_of().valid(request.cookies.get(COOKIE)):
+            return {"status": "ok"}
         rt = runtime()
         return {
+            "status": "ok",
             "aisstream_connected": rt.status.connected,
             "last_message_at": rt.status.last_message_at,
             "reconnects": rt.status.reconnects,
@@ -439,6 +618,8 @@ def create_app(
             "positions_parsed": rt.status.positions,
             "positions_class_a": rt.status.positions_by_class["A"],
             "positions_class_b": rt.status.positions_by_class["B"],
+            "static_frames": rt.status.statics,
+            "state_errors": rt.state_errors.count,  # events the state task failed on
             "positions_accepted": rt.store.accepted,
             "rejected_out_of_order": rt.store.out_of_order,
             "rejected_jumps": rt.store.jumps_rejected,
@@ -451,6 +632,31 @@ def create_app(
     async def area() -> Area | None:
         """The configured area, so the map can frame it without hard-coding it."""
         return runtime().area
+
+    shading_cache: dict[int, bytes] = {}
+    shading_lock = asyncio.Lock()
+
+    @app.get("/bathymetry")
+    async def bathymetry_info() -> dict[str, object]:
+        """Phase 17a: whether depth data is loaded, its bounds and attribution."""
+        bathy = runtime().bathymetry
+        if bathy is None:
+            return {"available": False}
+        return {"available": True, "attribution": ACKNOWLEDGEMENT, "grids": bathy.grids()}
+
+    @app.get("/bathymetry/{index}.png")
+    async def bathymetry_png(index: int) -> Response:
+        """Depth shading for the map (computed once per grid, then cached)."""
+        bathy = runtime().bathymetry
+        if bathy is None or not 0 <= index < len(bathy.grids()):
+            raise HTTPException(404, "No such bathymetry grid")
+        # Computing the image takes ~0.5 s for a whole-coast grid: in a thread,
+        # so the state task and /live keep running (found in review), and under
+        # a lock so two first requests don't both compute it.
+        async with shading_lock:
+            if index not in shading_cache:
+                shading_cache[index] = await asyncio.to_thread(bathy.shading_png, index)
+        return Response(shading_cache[index], media_type="image/png")
 
     @app.get("/zones")
     async def zones_() -> list[Zone]:
@@ -479,8 +685,15 @@ def create_app(
                         503, f"Area not saved, database unavailable: {exc}"
                     ) from exc
                 saved = True
+            try:
+                # Not `await put`: waiting on a full queue would hold the lock
+                # and hang every other area request (found in review).
+                rt.events.put_nowait(ZoneAdded(zone=zone))
+            except asyncio.QueueFull:
+                if saved and rt.history_db is not None:
+                    await delete_user_zone(await rt.history_db.pool(), zone.name)  # undo
+                raise HTTPException(503, "Busy: the area was not created, try again") from None
             rt.user_zone_names.add(zone.name)
-            await rt.events.put(ZoneAdded(zone=zone))
         return ZoneCreated(zone=zone, saved=saved)
 
     @app.delete("/zones/{name}", status_code=204)
@@ -492,13 +705,19 @@ def create_app(
                 raise HTTPException(409, "Only areas drawn on the map can be deleted")
             if name not in rt.user_zone_names:
                 raise HTTPException(404, f'No drawn area called "{name}"')
+            zone = next((z for z in rt.alerts.zones if z.name == name), None)
             if rt.history_db is not None:
                 try:
                     await delete_user_zone(await rt.history_db.pool(), name)
                 except (OSError, asyncpg.PostgresError) as exc:
                     raise HTTPException(503, f"Database unavailable: {exc}") from exc
+            try:
+                rt.events.put_nowait(ZoneRemoved(name=name))  # never wait holding the lock
+            except asyncio.QueueFull:
+                if zone is not None and rt.history_db is not None:
+                    await save_user_zone(await rt.history_db.pool(), zone)  # undo
+                raise HTTPException(503, "Busy: the area was not deleted, try again") from None
             rt.user_zone_names.discard(name)
-            await rt.events.put(ZoneRemoved(name=name))
 
     @app.get("/alerts")
     async def alerts() -> list[Alert]:
@@ -516,20 +735,26 @@ def create_app(
         return db
 
     @app.get("/tracks/{mmsi}/route")
-    async def route(mmsi: int, hours: int = Query(24, ge=1, le=168)) -> RouteResponse:
+    async def route(
+        mmsi: int = Path(ge=0, le=MAX_MMSI), hours: int = Query(24, ge=1, le=168)
+    ) -> RouteResponse:
         """Recorded route of one ship over the last `hours`, split at gaps."""
         try:
             points = await history_db().route(mmsi, window_start(datetime.now(UTC), hours))
-        except (OSError, asyncpg.PostgresError) as exc:
+        except DB_ERRORS as exc:
             raise HTTPException(503, f"Database unavailable: {exc}") from exc
-        points, thinned = thin(points, MAX_POINTS)
-        segments = split_segments(points)
+        # Gaps and stats from ALL points; thinning only for drawing. Thinning
+        # first made a continuous track look gappy and wrong in distance and
+        # speed (found in review).
+        full = split_segments(points)
+        stats = route_stats(full)
+        segments, thinned = thin_segments(full, MAX_POINTS)
         return RouteResponse(
             mmsi=mmsi,
             hours=hours,
             thinned=thinned,
             segments=segments,
-            stats=route_stats(segments),
+            stats=stats,
         )
 
     @app.get("/ships")
@@ -537,7 +762,7 @@ def create_app(
         """Ships recorded in the last `hours`, including ones no longer live."""
         try:
             return await history_db().ships(window_start(datetime.now(UTC), hours))
-        except (OSError, asyncpg.PostgresError) as exc:
+        except DB_ERRORS as exc:
             raise HTTPException(503, f"Database unavailable: {exc}") from exc
 
     @app.get("/tracks/{mmsi}/history")
@@ -550,6 +775,13 @@ def create_app(
     @app.websocket("/live")
     async def live(ws: WebSocket) -> None:
         rt = runtime()
+        # Only this site's own pages, with a session (security spec). Closing
+        # before accept() answers the upgrade with 403.
+        if not same_origin(ws.headers.get("origin"), ws.headers.get("host")) or not auth_of().valid(
+            ws.cookies.get(COOKIE)
+        ):
+            await ws.close(code=1008)
+            return
         await ws.accept()
         # Subscribe and take the snapshot with no await in between: both run in
         # one step of the event loop, so no update can fall into a gap.

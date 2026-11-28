@@ -1,3 +1,4 @@
+import { useAuth } from "./auth";
 import { useTrackStore } from "./store";
 import type { LiveMessage } from "./types";
 
@@ -16,13 +17,23 @@ export function connectLive(): () => void {
     setConnection("connecting");
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${scheme}://${location.host}/live`);
-    ws.onopen = () => setConnection("open");
+    // A socket closed on purpose (cleanup, e.g. React StrictMode's double
+    // mount) must not touch the state any more: its late "close" used to set
+    // "Disconnected" while the new socket was streaming (review).
+    ws.onopen = () => {
+      if (!stopped) setConnection("open");
+    };
     // Trusted source (our own backend), so no runtime schema validation;
     // the cast is the contract with backend/src/minicop/api.py.
-    ws.onmessage = (e: MessageEvent<string>) => applyLive(JSON.parse(e.data) as LiveMessage);
+    ws.onmessage = (e: MessageEvent<string>) => {
+      if (!stopped) applyLive(JSON.parse(e.data) as LiveMessage);
+    };
     ws.onclose = () => {
+      if (stopped) return;
       setConnection("closed");
-      if (!stopped) retryTimer = window.setTimeout(open, RECONNECT_DELAY_MS);
+      // Refused or dropped: if it's because the session ended, show the login.
+      void useAuth.getState().check();
+      retryTimer = window.setTimeout(open, RECONNECT_DELAY_MS);
     };
   };
 

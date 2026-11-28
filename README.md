@@ -79,6 +79,25 @@ Areas are configured in `backend/config/areas.toml`, optional fixed zones in
 `backend/config/zones.toml` (operators can also draw their own areas on the map), and port areas come from OpenStreetMap in
 `backend/config/ports.json` (© OpenStreetMap contributors, ODbL). Coordinates there are `[lat, lon]`, latitude first.
 
+### Sea depth (bathymetry)
+Depth at each ship position, and the "impossible position" check (a ship where
+the sea is shallower than its declared draught, or inland), use the EMODnet
+Digital Bathymetry DTM 2024 (~115 m grid). The Algarve cut is in the repository
+(`backend/config/bathymetry/algarve.bin.xz`, 0.44 MB). For the whole coast
+(`MINICOP_AREA=portugal`) generate it once; it downloads ~1 GB of EMODnet tiles
+and the result stays local (not in Git):
+
+```bash
+cd backend && python scripts/fetch_bathymetry.py --area portugal
+```
+
+Without a file for the configured area, depth and the impossible-position check
+are simply off (the backend logs how to generate it).
+
+This data product was created by EMODnet (https://emodnet.ec.europa.eu/en/), and
+is owned by the EU and licensed under the Creative Commons Attribution 4.0
+International (CC BY 4.0) license. **Not for navigation.**
+
 ## Ideas for next steps
 Not planned yet; candidates for a v2. The first two come first: they are
 what maritime surveillance work (maritime domain awareness) is actually about.
@@ -151,3 +170,19 @@ See [`docs/ai-workflow.md`](docs/ai-workflow.md).
 In phases, each with a plan, tests and a write-up of the decisions in
 [`docs/phases/`](docs/phases): data exploration, service, map, history,
 resilience, zones and alerts.
+
+## Security
+- **Local only by default.** `docker compose up` publishes the map on
+  `127.0.0.1:8080`: reachable from this machine, not from the network.
+- **Opening it to your network** (`MINICOP_BIND=0.0.0.0` in `.env`) requires a
+  password (`MINICOP_PASSWORD`, at least 10 characters); the backend refuses to
+  start without one. Only a salted scrypt hash is kept in memory.
+- **Login** gives an `HttpOnly`, `SameSite=Strict` session cookie (12 h). Every
+  API endpoint and the live WebSocket require it; the WebSocket also checks that
+  the page comes from this site. Failed logins are limited per client (5 per
+  minute) and logged without the password.
+- **nginx** sends `Content-Security-Policy`, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and hides its version.
+- **Not covered:** HTTPS. Beyond a network you trust, put an HTTPS reverse proxy
+  in front: without it the password crosses the network in clear. There is one
+  operator account, no roles.

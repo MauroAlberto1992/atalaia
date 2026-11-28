@@ -8,6 +8,8 @@ from minicop.api import create_app
 from minicop.events import PositionEvent, Tick
 from minicop.zones import Zone
 
+ORIGIN = {"origin": "http://testserver"}  # /live only accepts its own site (security)
+
 
 def event(mmsi: int, second: int = 0) -> PositionEvent:
     return PositionEvent(
@@ -44,7 +46,7 @@ def test_live_sends_snapshot_then_updates():
     app = create_app(ingest=False)
     with TestClient(app) as client:
         client.portal.call(feed, app, event(1))
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             first = ws.receive_json()
             assert first["type"] == "snapshot"
             assert [t["mmsi"] for t in first["tracks"]] == [1]
@@ -79,7 +81,7 @@ def test_live_sends_stale_and_remove():
     with TestClient(app) as client:
         client.portal.call(feed, app, event(1))
         t0 = event(1).received_at
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             ws.receive_json()  # snapshot
             client.portal.call(feed, app, Tick(now=t0 + timedelta(minutes=10)))
             assert ws.receive_json() == {"type": "stale", "mmsi": 1}
@@ -105,7 +107,7 @@ def test_zones_endpoint():
 def test_alert_on_live_and_in_alerts_endpoint():
     app = create_app(ingest=False, zones=[ZONE])
     with TestClient(app) as client:
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             assert ws.receive_json()["alerts"] == []  # snapshot
             client.portal.call(feed, app, event(1))  # at 37.0, -8.0: inside Z
             assert ws.receive_json()["type"] == "track"
@@ -113,7 +115,7 @@ def test_alert_on_live_and_in_alerts_endpoint():
             assert msg["type"] == "alert" and msg["alert"]["kind"] == "enter"
         assert client.get("/alerts").json()[0]["zone"] == "Z"
         # A new client gets the alert in its snapshot.
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             assert len(ws.receive_json()["alerts"]) == 1
 
 
@@ -176,7 +178,7 @@ def test_simulated_sensor_end_to_end():
         alerts = [a for a in client.get("/alerts").json() if a["kind"] == "dark_vessel"]
         assert alerts and "SIMULATED" in alerts[0]["message"]
         assert alerts[0]["lat"] is not None
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             snap = ws.receive_json()
         assert snap["sensor"]["simulated"] is True
         assert all("truth" not in d for d in snap["sensor"]["detections"])
@@ -187,7 +189,7 @@ def test_simulated_sensor_is_off_by_default():
     app = create_app(ingest=False)
     with TestClient(app) as client:
         assert app.state.runtime.sensor is None
-        with client.websocket_connect("/live") as ws:
+        with client.websocket_connect("/live", headers=ORIGIN) as ws:
             assert ws.receive_json()["dark"] == []
 
 

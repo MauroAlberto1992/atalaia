@@ -62,8 +62,9 @@ class HistoryDB:
             """
             SELECT p.mmsi,
                    COALESCE(s.name, '') AS name,
-                   -- the class of the latest position in the window
-                   (array_agg(p.ais_class ORDER BY p.time DESC))[1] AS ais_class,
+                   -- the class of the latest position in the window (TimescaleDB
+                   -- last(): array_agg sorted every position of every ship)
+                   last(p.ais_class, p.time) AS ais_class,
                    max(p.time) AS last_seen,
                    count(*) AS points
             FROM positions p

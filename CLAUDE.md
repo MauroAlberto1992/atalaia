@@ -10,7 +10,7 @@ real-time systems with maps and data fusion.
 - Single source: ships via AIS, from aisstream.io (WebSocket).
 - Configurable area: Algarve during development, whole Portuguese coast later.
   The area lives in a config file (`backend/config/areas.toml`, a list of boxes per area), never hard-coded.
-- Out of v1: login, aircraft, satellites, hosting. (Docker since phase 8, database since phase 12.)
+- Out of v1: aircraft, satellites, hosting. (Single-operator login since the security phase.) (Docker since phase 8, database since phase 12.)
 
 ## Stack
 - Backend: Python, FastAPI + asyncio, Pydantic.
@@ -31,7 +31,9 @@ One always-on process, event-driven internally (asyncio queues, no broker):
    Never blocks the live path; optional (off without `DATABASE_URL`).
 3. API: `GET /tracks` (current snapshot) and `WS /live` (real-time changes),
    plus `/tracks/{mmsi}/history`, `/tracks/{mmsi}/route`, `/ships`, `/zones` (GET/POST/DELETE), `/alerts`,
-   `/area`, `/health`.
+   `/area`, `/health`, `/login`, `/logout`, `/auth/status`.
+   Security: published on 127.0.0.1 by default; a password (MINICOP_PASSWORD) is required
+   on any other bind; session cookie on every endpoint and /live (Origin checked).
 The browser never connects to aisstream directly.
 
 ## aisstream gotchas
@@ -92,7 +94,10 @@ Keep company names out of user-facing text (README, UI); they live here only.
 14. Routes from the database: window 1 h-7 d, segments split at gaps, honest drawing, recent ships.
 15. Sensor fusion (SIMULATED drone sensor): AIS association, dark-vessel tracks and alerts, evaluation.
 16. User-drawn areas: draw on the map, POST/DELETE /zones, stored in user_zones, dark_in_zone alerts.
-(Sparse-AIS false darks: mitigated; a dark vessel next to AIS ships can hide, see phase-15.md.)
+17a. Static AIS data (type, draught), EMODnet depth, impossible_position (draught > depth + 3 m); real feed: 2 ships in 24 h.
+Security: local-only by default, single-operator login, /live Origin check, nginx headers.
+Next: 17b (fishing behaviour, type mismatch, implausible static data, priority, GFW evaluation).
+(Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
 ```
@@ -136,3 +141,13 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
 - A demo/speed option is verified by its end result (contacts confirmed), not only by its inputs (drone moving).
 - In a simulated scenario, measure that the sensor actually sees the targets before handing it over.
 - Editing a file back and forth within a second can leave a stale `__pycache__`: clear it, or mutate in memory.
+- Check that a simulation models what its name says (a "sparse" feed must have reports that age); report results over several seeds, not one.
+
+- In nginx, a location with its own `proxy_set_header` drops ALL the server-level ones: repeat
+  X-Real-IP in every location, or a client-sent header reaches the backend (test it with a forged header).
+- Before blaming the code for a failure seen in the test browser, check the server logs saw the
+  request: here the sandbox proxy answered 403 for a WebSocket that never reached nginx.
+- Test a geographic rule on the real feed, including rivers and estuaries, before trusting it:
+  "no data" in a sea-only dataset is not "land".
+- Check the direction of every threshold with one concrete case on each side (a 1.7 m ferry in 4 m
+  of water must not be "impossible").

@@ -29,7 +29,7 @@ export function RecentShips() {
         return (await r.json()) as ShipSeen[];
       })
       .then(setShips)
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
 
   return (
