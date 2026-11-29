@@ -98,6 +98,9 @@ Keep company names out of user-facing text (README, UI); they live here only.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
 17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
 Next: to be decided with the developer (article, "Developer's view", or a new source).
+To do: a favicon. There is none (no <link rel="icon"> in frontend/index.html, no
+frontend/public/), so /favicon.ico falls through nginx's SPA fallback to index.html;
+add an icon file and make /favicon.ico a real asset (it must 404, not 200, if missing).
 (Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
