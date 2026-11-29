@@ -157,6 +157,25 @@ const en = {
   "type.Tanker": "Tanker",
   "type.Other": "Other",
   "type.Unknown": "Unknown ({code})",
+  // glossary (phase 20): short explanations of technical labels
+  "glossMark": "What does this mean?",
+  "gloss.mmsi": "Maritime Mobile Service Identity: the 9-digit number that identifies a ship's radio and AIS transmitter.",
+  "gloss.aisClass": "Class A: ships that must carry AIS (larger vessels), reporting often. Class B: small craft (fishing, leisure), simpler and less frequent.",
+  "gloss.draught": "How deep the hull goes below the waterline, as declared by the crew in AIS (it can be wrong).",
+  "gloss.depth": "Sea depth at this position from EMODnet, a European seabed model (cells of ~115 m). Approximate; not for navigation.",
+  "gloss.sog": "Speed over ground (SOG): the ship's speed relative to the seabed, in knots (1 kn = 1.852 km/h).",
+  "gloss.cog": "Course over ground (COG): the direction the ship is actually moving, in degrees from north.",
+  "gloss.heading": "Where the bow points, in degrees from north. It can differ from the course (current, wind).",
+  "gloss.trawling":
+    "In the last hour, at least 70% of the time between 2.5 and 5.5 kn, in water at least 10 m deep, and not longer than 150 m: typical of trawling. A hint, not proof.",
+  "gloss.source": "Where the position comes from: AIS only, or AIS confirmed by the (simulated) sensor in the last 2 minutes.",
+  "gloss.stale": "No AIS report for 10 minutes. The ship stays on the map, faded, and is removed after 60 minutes.",
+  "gloss.dark": "A sensor contact that no AIS ship seen in the last hour could explain: a possible vessel not broadcasting AIS.",
+  "gloss.simulated": "A simulated drone sensor (not real data), used to show how AIS and sensor data are fused.",
+  "gloss.detections": "Show the sensor's raw detections, before they are grouped into contacts. They include noise.",
+  "gloss.depthLayer": "Shade the sea by depth (EMODnet). Not for navigation.",
+  "gloss.attention":
+    "Alerts of the last hour, highest priority first. Priority (0-100) = points for the kind of alert, plus a bonus inside a watched or restricted area or for trawling-like behaviour.",
 } as const;
 
 export type Key = keyof typeof en;
@@ -298,6 +317,24 @@ const pt: Record<Key, string> = {
   "type.Tanker": "Petroleiro",
   "type.Other": "Outro",
   "type.Unknown": "Desconhecido ({code})",
+  "glossMark": "O que significa?",
+  "gloss.mmsi": "Identidade do Serviço Móvel Marítimo: o número de 9 dígitos que identifica o rádio e o transmissor AIS de um navio.",
+  "gloss.aisClass": "Classe A: navios obrigados a ter AIS (os maiores), com reportes frequentes. Classe B: embarcações pequenas (pesca, recreio), mais simples e menos frequentes.",
+  "gloss.draught": "A profundidade a que o casco vai abaixo da linha de água, declarada pela tripulação no AIS (pode estar errada).",
+  "gloss.depth": "Profundidade do mar nesta posição segundo o EMODnet, um modelo europeu do fundo do mar (células de ~115 m). Aproximada; não usar para navegação.",
+  "gloss.sog": "Velocidade sobre o fundo (SOG): a velocidade do navio em relação ao fundo do mar, em nós (1 nó = 1,852 km/h).",
+  "gloss.cog": "Rumo sobre o fundo (COG): a direção em que o navio se está realmente a mover, em graus a partir do norte.",
+  "gloss.heading": "Para onde aponta a proa, em graus a partir do norte. Pode diferir do rumo (corrente, vento).",
+  "gloss.trawling":
+    "Na última hora, pelo menos 70% do tempo entre 2,5 e 5,5 nós, em água com pelo menos 10 m, e com no máximo 150 m de comprimento: típico do arrasto. Um indício, não uma prova.",
+  "gloss.source": "De onde vem a posição: só AIS, ou AIS confirmado pelo sensor (simulado) nos últimos 2 minutos.",
+  "gloss.stale": "Sem reporte AIS há 10 minutos. O navio fica no mapa, esbatido, e é retirado ao fim de 60 minutos.",
+  "gloss.dark": "Um contacto do sensor que nenhum navio AIS visto na última hora explica: possível embarcação sem AIS ligado.",
+  "gloss.simulated": "Um sensor de drone simulado (não são dados reais), usado para mostrar a fusão de dados AIS e de sensor.",
+  "gloss.detections": "Mostra as deteções em bruto do sensor, antes de serem agrupadas em contactos. Incluem ruído.",
+  "gloss.depthLayer": "Sombreia o mar pela profundidade (EMODnet). Não usar para navegação.",
+  "gloss.attention":
+    "Alertas da última hora, maior prioridade primeiro. Prioridade (0-100) = pontos pelo tipo de alerta, mais um bónus dentro de uma área vigiada ou restrita, ou por comportamento tipo arrasto.",
 };
 
 export const DICTS: Record<Lang, Record<Key, string>> = { en, pt };

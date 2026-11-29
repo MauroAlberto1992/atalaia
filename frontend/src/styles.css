@@ -112,9 +112,16 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
 .dot.class-B { background: #4ade80; }
 
 @media (max-width: 600px) {
-  .left-stack { top: 56px; width: auto; right: 12px; }
-  .alerts { bottom: auto; top: 56px; max-height: 25vh; }
-  .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; }
+  /* The status bar wraps whole items onto more lines instead of running off the
+     screen (phase 20); what sits below it follows its real height (--status-h,
+     measured in StatusBar.tsx). */
+  .status { right: 12px; flex-wrap: wrap; row-gap: 4px; }
+  .status > * { white-space: nowrap; }
+  .left-stack { top: calc(var(--status-h, 44px) + 20px); width: auto; right: 12px; }
+  /* Alerts at the bottom: at the top they sat under the left stack (phase 20).
+     An open ship panel covers them until it is closed. */
+  .alerts { bottom: 12px; max-height: 30vh; }
+  .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; z-index: 5; }
 }
 
 /* Sensor contact popup (phase 15): dark, like the panels. */
@@ -176,3 +183,32 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
 .alerts .reasons { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .chip.attention[aria-pressed="true"] { border-color: #fbbf24; color: #fbbf24; }
 .status .trawl-count { color: #fb923c; }
+
+/* Glossary markers (phase 20): label + "*", explanation on hover, focus or tap. */
+.term { position: relative; display: inline-block; white-space: nowrap; }
+.term-mark {
+  background: none; border: none; padding: 0 1px; margin: 0; cursor: help;
+  color: #fbbf24; font: inherit; font-size: 0.85em; vertical-align: super; line-height: 1;
+}
+.term-mark:focus-visible { outline: 1px solid #fbbf24; border-radius: 2px; }
+.term-tip {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 4px;
+  width: max-content; max-width: min(260px, calc(100vw - 32px));
+  background: #0c1220; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px;
+  padding: 6px 8px; font-size: 12px; font-weight: normal; line-height: 1.35;
+  white-space: normal; text-align: left; letter-spacing: normal; text-transform: none;
+  pointer-events: none; /* never covers what is under it */
+}
+.term.end .term-tip { left: auto; right: 0; }
+.term-mark:focus-visible + .term-tip, .term-tip.open { display: block; }
+/* Hover only with a real pointer: on touch screens a tap also triggers :hover,
+   and the explanation opened under the finger and swallowed the tap. */
+@media (hover: hover) { .term:hover .term-tip { display: block; } }
+@media (max-width: 600px) {
+  /* On a phone an explanation anchored to its marker can run off the screen
+     (seen in the browser check): show it as a strip at the bottom instead. */
+  .term-tip, .term.end .term-tip {
+    position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px;
+    width: auto; max-width: none; margin: 0; font-size: 13px;
+  }
+}

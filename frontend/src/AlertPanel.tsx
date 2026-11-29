@@ -10,6 +10,7 @@ import {
 } from "./alertFilter";
 import { useT } from "./i18n";
 import { useNow } from "./ShipPanel";
+import { Term } from "./Term";
 import { useTrackStore } from "./store";
 import type { Alert } from "./types";
 
@@ -68,9 +69,11 @@ export function AlertPanel() {
       <header>
         <h3>{t("alerts.title")}</h3>
         <div className="filters" role="group" aria-label={t("alerts.filter")}>
-          <button className="chip attention" aria-pressed={attention} onClick={() => setAttention(!attention)} title={t("alerts.attentionHint")}>
-            {t("alerts.attention")}
-          </button>
+          <Term term="attention">
+            <button className="chip attention" aria-pressed={attention} onClick={() => setAttention(!attention)} title={t("alerts.attentionHint")}>
+              {t("alerts.attention")}
+            </button>
+          </Term>
           {ALERT_GROUPS.map((g) => (
             <button
               key={g}
