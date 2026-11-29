@@ -101,6 +101,8 @@ Next: to be decided with the developer (article, "Developer's view", or a new so
 To do: a favicon. There is none (no <link rel="icon"> in frontend/index.html, no
 frontend/public/), so /favicon.ico falls through nginx's SPA fallback to index.html;
 add an icon file and make /favicon.ico a real asset (it must 404, not 200, if missing).
+To do: UI translations, Portuguese and English (language switch; English stays the
+default and the language of code, docs and alert texts stored by the backend).
 (Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
