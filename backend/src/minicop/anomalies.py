@@ -25,6 +25,7 @@ from minicop.config import BACKEND_DIR
 from minicop.events import PositionEvent, Track
 from minicop.geo import haversine_nm
 from minicop.history import ShipHistory
+from minicop.i18n import Msg
 from minicop.ports import PORT_MARGIN_NM
 from minicop.zones import Zone
 
@@ -122,8 +123,14 @@ class AnomalyDetector:
                 AlertKind.SPOOFING,
                 track,
                 event.received_at,
-                f"{self._name(track)}: {jumps_in_window} impossible position jumps "
-                f"in {self.cfg.spoof_window_min:g} min (spoofing or a duplicate MMSI?)",
+                Msg(
+                    "spoofing",
+                    {
+                        "ship": self._name(track),
+                        "jumps": jumps_in_window,
+                        "window": self.cfg.spoof_window_min,
+                    },
+                ),
             )
         ]
 
@@ -161,8 +168,15 @@ class AnomalyDetector:
                 AlertKind.REAPPEARED,
                 track,
                 track.last_seen,
-                f"{self._name(track)} reappeared after {minutes:.0f} min without AIS, "
-                f"{dist:.1f} nm from where it vanished (implied {dist / hours:.1f} kn)",
+                Msg(
+                    "reappeared",
+                    {
+                        "ship": self._name(track),
+                        "minutes": minutes,
+                        "dist": dist,
+                        "speed": dist / hours,
+                    },
+                ),
             )
         ]
 
@@ -198,8 +212,15 @@ class AnomalyDetector:
                 AlertKind.LOITERING,
                 track,
                 track.last_seen,
-                f"{self._name(track)} loitering: moved {travel:.1f} nm in {minutes:.0f} min "
-                f"but stayed within {radius:.2f} nm",
+                Msg(
+                    "loitering",
+                    {
+                        "ship": self._name(track),
+                        "travel": travel,
+                        "minutes": minutes,
+                        "radius": radius,
+                    },
+                ),
             )
         ]
 
@@ -248,9 +269,16 @@ class AnomalyDetector:
                     AlertKind.RENDEZVOUS,
                     track,
                     track.last_seen,
-                    f"{self._name(track)} and {self._name(other)} within {dist:.2f} nm, "
-                    f"both under {cfg.rendezvous_max_speed_kn:g} kn, "
-                    f"for {duration.total_seconds() / 60:.0f} min (possible transfer)",
+                    Msg(
+                        "rendezvous",
+                        {
+                            "ship": self._name(track),
+                            "other": self._name(other),
+                            "dist": dist,
+                            "speed": cfg.rendezvous_max_speed_kn,
+                            "minutes": duration.total_seconds() / 60,
+                        },
+                    ),
                     other_mmsi=b,
                 )
             )

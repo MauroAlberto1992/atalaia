@@ -31,7 +31,7 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 await page.route("**/styles/**", (r) =>
   r.fulfill({ json: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#0f1b2d" } }] } }),
 );
-await page.routeWebSocket(/\/live$/, (ws) => {
+await page.routeWebSocket(/\/live(\?|$)/, (ws) => {
   ws.send(JSON.stringify({
     type: "snapshot",
     alerts: [],

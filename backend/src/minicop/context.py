@@ -17,6 +17,7 @@ from minicop.alerts import Alert, AlertEngine, AlertKind
 from minicop.bathymetry import Bathymetry
 from minicop.config import BACKEND_DIR
 from minicop.events import Track
+from minicop.i18n import Msg, render
 from minicop.ports import PORT_MARGIN_NM
 from minicop.zones import Zone
 
@@ -30,12 +31,22 @@ class ContextConfig(BaseModel):
     max_draught_passenger_m: float = 15.0
 
 
-def implausible_static(track: Track, cfg: ContextConfig) -> str | None:
+def implausible_static(track: Track, cfg: ContextConfig) -> Msg | None:
     """Why the ship's declared static data can't be right, or None (phase 17b).
     About the data, not the ship: worded as "looks wrong", never an accusation."""
     d = track.draught_m
     if d is None:
         return None
+    ship = track.ship_name or str(track.mmsi)
+    if d > cfg.max_draught_m:
+        return Msg("static_too_deep", {"ship": ship, "draught": d})
+    if (
+        track.ship_type is not None
+        and 60 <= track.ship_type <= 69
+        and d > cfg.max_draught_passenger_m
+    ):
+        return Msg("static_passenger", {"ship": ship, "draught": d})
+    return None
     if d > cfg.max_draught_m:
         return (
             f"declared draught {d:.1f} m is deeper than any ship afloat "
@@ -63,7 +74,7 @@ UNKNOWN = "unknown"  # can't tell here (outside the grid, port, coastal band, no
 
 def judge(
     track: Track, bathymetry: Bathymetry, cfg: ContextConfig, ports: list[Zone]
-) -> str | None:
+) -> Msg | str | None:
     """A reason the position can't be right; None if it is plausible; or
     UNKNOWN when this place (or a missing draught) doesn't allow a verdict."""
     lat, lon = track.latitude, track.longitude
@@ -87,9 +98,14 @@ def judge(
     # (depth < draught + margin), which is shallow, not impossible: 94 alerts
     # in 24 h, mostly Tagus ferries in a 4 m estuary (evaluation, phase 17a).
     if draught > depth + cfg.draught_margin_m:
-        return (
-            f"declared draught {draught:.1f} m, sea depth ~{depth:.0f} m "
-            f"(more than {cfg.draught_margin_m:g} m deeper than the sea)"
+        return Msg(
+            "impossible_position",
+            {
+                "ship": track.ship_name or str(track.mmsi),
+                "draught": draught,
+                "depth": depth,
+                "margin": cfg.draught_margin_m,
+            },
         )
     return None
 
@@ -99,7 +115,7 @@ def impossible_reason(
 ) -> str | None:
     """Why this position can't be right, or None (possible, or can't tell)."""
     verdict = judge(track, bathymetry, cfg, ports)
-    return None if verdict == UNKNOWN else verdict
+    return render(verdict) if isinstance(verdict, Msg) else None
 
 
 class ContextMonitor:
@@ -127,13 +143,12 @@ class ContextMonitor:
         if reason is None:
             return []
         self._static_flagged.add(track.mmsi)
-        name = track.ship_name or str(track.mmsi)
         return [
             self._alerts.record(
                 AlertKind.IMPLAUSIBLE_STATIC,
                 track,
                 track.last_seen,
-                f"{name}: declared AIS data looks wrong, {reason}.",
+                reason,
             )
         ]
 
@@ -144,18 +159,17 @@ class ContextMonitor:
         if reason is None:
             self._flagged.discard(track.mmsi)  # plausible again: re-arm
             return []
-        if reason == UNKNOWN:
+        if not isinstance(reason, Msg):  # UNKNOWN
             return []  # can't tell here: keep the episode as it is (review fix)
         if track.mmsi in self._flagged:
             return []
         self._flagged.add(track.mmsi)
-        name = track.ship_name or str(track.mmsi)
         return [
             self._alerts.record(
                 AlertKind.IMPOSSIBLE_POSITION,
                 track,
                 track.last_seen,
-                f"{name}: impossible position, {reason}. Aground, or a wrong/spoofed position.",
+                reason,
             )
         ]
 

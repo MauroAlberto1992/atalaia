@@ -65,9 +65,9 @@ describe("live socket", () => {
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("location", { protocol: "http:", host: "localhost" });
     vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
-    const stop1 = connectLive();
+    const stop1 = connectLive("en");
     stop1(); // StrictMode cleanup
-    const stop2 = connectLive();
+    const stop2 = connectLive("en");
     sockets[1]?.onopen?.();
     sockets[0]?.onclose?.(); // the first socket's late close event
     expect(s().connection).toBe("open");

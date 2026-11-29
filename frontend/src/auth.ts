@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { api } from "./i18n";
 
 // Login state (security spec). "checking" until GET /api/auth/status answers.
 export type AuthState = "checking" | "login" | "ok";
@@ -16,7 +17,7 @@ export const useAuth = create<AuthStore>()((set) => ({
   required: false,
   check: async () => {
     try {
-      const r = await fetch("/api/auth/status");
+      const r = await api("/api/auth/status");
       const s = (await r.json()) as { required: boolean; authenticated: boolean };
       set({ required: s.required, state: s.authenticated ? "ok" : "login" });
     } catch {
@@ -25,7 +26,7 @@ export const useAuth = create<AuthStore>()((set) => ({
     }
   },
   login: async (password) => {
-    const r = await fetch("/api/login", {
+    const r = await api("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password }),
@@ -38,7 +39,7 @@ export const useAuth = create<AuthStore>()((set) => ({
     return body?.detail ?? `HTTP ${r.status}`;
   },
   logout: async () => {
-    await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    await api("/api/logout", { method: "POST" }).catch(() => {});
     set({ state: "login" });
   },
 }));

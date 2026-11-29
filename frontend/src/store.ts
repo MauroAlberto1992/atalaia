@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { api } from "./i18n";
 import type {
   Alert,
   ConnectionState,
@@ -174,7 +175,7 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
     const mmsi = get().selected;
     set({ window: w, dbRoute: null, dbError: null });
     if (w === "live" || mmsi === null) return;
-    fetch(`/api/tracks/${mmsi}/route?hours=${w}`)
+    api(`/api/tracks/${mmsi}/route?hours=${w}`)
       .then(async (r) => {
         if (!r.ok) {
           const body = (await r.json().catch(() => null)) as { detail?: string } | null;
@@ -201,7 +202,7 @@ export const useTrackStore = create<TrackState & TrackActions>()((set, get) => (
   select: (mmsi) => {
     set({ selected: mmsi, route: [], window: "live", dbRoute: null, dbError: null, historyShip: null });
     if (mmsi === null) return;
-    fetch(`/api/tracks/${mmsi}/history`)
+    api(`/api/tracks/${mmsi}/history`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((h: { points: { latitude: number; longitude: number }[] }) => {
         // The user may have clicked another ship while this was loading.

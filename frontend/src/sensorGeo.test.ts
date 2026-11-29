@@ -23,7 +23,7 @@ describe("sensorToGeo", () => {
   it("shows only confirmed dark tracks", () => {
     const geo = sensorToGeo(sweep, [dark("D-1", true), dark("D-2", false)]);
     expect(geo.dark.features.map((f) => String(f.properties?.id))).toEqual(["D-1"]);
-    expect(String(geo.dark.features[0]?.properties?.info)).toContain("SIMULATED");
+    expect(String(geo.dark.features[0]?.properties?.track)).toContain('"confirmed":true');
   });
 
   it("is empty without a sensor", () => {

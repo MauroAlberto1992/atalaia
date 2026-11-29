@@ -47,6 +47,7 @@ from minicop.fusion import DarkTrack, FusionEngine
 from minicop.history import HistoryPoint, HistoryStats
 from minicop.history_db import HistoryDB, ShipSeen, window_start
 from minicop.hub import Hub
+from minicop.i18n import Msg, lang_from, render
 from minicop.ingest import IngestStatus, run_ingestion
 from minicop.ports import load_ports
 from minicop.recorder import Recorder
@@ -239,17 +240,16 @@ class SimulatedSensor:
         messages.append({"type": "dark", "tracks": [d.model_dump(mode="json") for d in self.dark]})
         for d in outcome.newly_confirmed:
             stand_in = _stand_in(d)
-            motion = (
-                f"~{d.sog:.0f} kn heading {d.cog:.0f}°"
-                if d.sog is not None and d.cog is not None
-                else "speed not yet known"
+            moving = d.sog is not None and d.cog is not None
+            text = Msg(
+                "dark_vessel_moving" if moving else "dark_vessel_still",
+                {"id": d.id, "detections": d.detections, "sog": d.sog, "cog": d.cog},
             )
             alert = engine.record(
                 AlertKind.DARK_VESSEL,
                 stand_in,
                 d.last_seen,
-                f"Non-cooperative contact {d.id}: {d.detections} sensor detections, no AIS, "
-                f"{motion} (SIMULATED sensor)",
+                text,
                 lat=d.lat,
                 lon=d.lon,
             )
@@ -274,7 +274,7 @@ class SimulatedSensor:
                     AlertKind.DARK_IN_ZONE,
                     _stand_in(d),
                     d.last_seen,
-                    f"Non-cooperative contact {d.id} inside {zone.name} (SIMULATED sensor)",
+                    Msg("dark_in_zone", {"id": d.id, "zone": zone.name}),
                     zone=zone.name,
                     lat=d.lat,
                     lon=d.lon,
@@ -568,7 +568,12 @@ def create_app(
         WebSockets.)"""
         if request.url.path in PUBLIC_PATHS or auth_of().valid(request.cookies.get(COOKIE)):
             return await call_next(request)
-        return JSONResponse({"detail": "Login required"}, status_code=401)
+        lang = lang_from(request.headers.get("accept-language"))
+        return JSONResponse({"detail": render(Msg("err_login_required"), lang)}, status_code=401)
+
+    def fail(request: Request, status: int, msg: Msg) -> HTTPException:
+        """An error the operator reads, in the language the request asked for."""
+        return HTTPException(status, render(msg, lang_from(request.headers.get("accept-language"))))
 
     def client_of(request: Request) -> str:
         # nginx sets X-Real-IP (and overwrites any sent by the client); the
@@ -587,12 +592,12 @@ def create_app(
             return JSONResponse({"detail": "Login is off"})
         client = client_of(request)
         if a.blocked(client):
-            raise HTTPException(429, "Too many failed logins: wait a minute")
+            raise fail(request, 429, Msg("err_too_many_logins"))
         # scrypt takes ~50 ms: in a thread, so the live picture keeps flowing.
         if not await asyncio.to_thread(a.check_password, body.password):
             a.record_failure(client)
             await asyncio.sleep(0.5)  # slows guessing a little more
-            raise HTTPException(401, "Wrong password")
+            raise fail(request, 401, Msg("err_wrong_password"))
         a.clear_failures(client)
         response = JSONResponse({"detail": "ok"})
         https = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
@@ -680,24 +685,22 @@ def create_app(
     fixed_names = {z.name for z in zone_list}
 
     @app.post("/zones", status_code=201)
-    async def create_zone(body: UserZoneIn) -> ZoneCreated:
+    async def create_zone(body: UserZoneIn, request: Request) -> ZoneCreated:
         """An operator drew an area (phase 16). Stored when there is a database."""
         rt = runtime()
         zone = body.to_zone()
         problem = polygon_problem(zone.polygon, rt.area)
         if problem:
-            raise HTTPException(422, problem)
+            raise fail(request, 422, problem)
         async with rt.zone_lock:
             if zone.name in fixed_names or zone.name in rt.user_zone_names:
-                raise HTTPException(409, f'An area called "{zone.name}" already exists')
+                raise fail(request, 409, Msg("err_area_exists", {"name": zone.name}))
             saved = False
             if rt.history_db is not None:
                 try:
                     await save_user_zone(await rt.history_db.pool(), zone)
                 except (OSError, asyncpg.PostgresError) as exc:
-                    raise HTTPException(
-                        503, f"Area not saved, database unavailable: {exc}"
-                    ) from exc
+                    raise fail(request, 503, Msg("err_area_saved_db", {"error": exc})) from exc
                 saved = True
             try:
                 # Not `await put`: waiting on a full queue would hold the lock
@@ -706,57 +709,60 @@ def create_app(
             except asyncio.QueueFull:
                 if saved and rt.history_db is not None:
                     await delete_user_zone(await rt.history_db.pool(), zone.name)  # undo
-                raise HTTPException(503, "Busy: the area was not created, try again") from None
+                raise fail(request, 503, Msg("err_busy_create")) from None
             rt.user_zone_names.add(zone.name)
         return ZoneCreated(zone=zone, saved=saved)
 
     @app.delete("/zones/{name}", status_code=204)
-    async def delete_zone(name: str) -> None:
+    async def delete_zone(name: str, request: Request) -> None:
         """Delete a drawn area. Config zones and ports can't be deleted."""
         rt = runtime()
         async with rt.zone_lock:
             if name in fixed_names:
-                raise HTTPException(409, "Only areas drawn on the map can be deleted")
+                raise fail(request, 409, Msg("err_area_fixed"))
             if name not in rt.user_zone_names:
-                raise HTTPException(404, f'No drawn area called "{name}"')
+                raise fail(request, 404, Msg("err_area_not_found", {"name": name}))
             zone = next((z for z in rt.alerts.zones if z.name == name), None)
             if rt.history_db is not None:
                 try:
                     await delete_user_zone(await rt.history_db.pool(), name)
                 except (OSError, asyncpg.PostgresError) as exc:
-                    raise HTTPException(503, f"Database unavailable: {exc}") from exc
+                    raise fail(request, 503, Msg("err_db", {"error": exc})) from exc
             try:
                 rt.events.put_nowait(ZoneRemoved(name=name))  # never wait holding the lock
             except asyncio.QueueFull:
                 if zone is not None and rt.history_db is not None:
                     await save_user_zone(await rt.history_db.pool(), zone)  # undo
-                raise HTTPException(503, "Busy: the area was not deleted, try again") from None
+                raise fail(request, 503, Msg("err_busy_delete")) from None
             rt.user_zone_names.discard(name)
 
     @app.get("/alerts")
-    async def alerts() -> list[Alert]:
-        """Most recent alerts (up to 200), newest first."""
-        return runtime().alerts.recent()
+    async def alerts(request: Request) -> list[Alert]:
+        """Most recent alerts (up to 200), newest first, in the requested language."""
+        lang = lang_from(request.headers.get("accept-language"))
+        return [a.localized(lang) for a in runtime().alerts.recent()]
 
     @app.get("/tracks")
     async def tracks() -> list[Track]:
         return runtime().store.snapshot()
 
-    def history_db() -> HistoryDB:
+    def history_db(request: Request) -> HistoryDB:
         db = runtime().history_db
         if db is None:
-            raise HTTPException(503, "No database configured (DATABASE_URL); live history only")
+            raise fail(request, 503, Msg("err_no_db"))
         return db
 
     @app.get("/tracks/{mmsi}/route")
     async def route(
-        mmsi: int = Path(ge=0, le=MAX_MMSI), hours: int = Query(24, ge=1, le=168)
+        request: Request,
+        mmsi: int = Path(ge=0, le=MAX_MMSI),
+        hours: int = Query(24, ge=1, le=168),
     ) -> RouteResponse:
         """Recorded route of one ship over the last `hours`, split at gaps."""
         try:
-            points = await history_db().route(mmsi, window_start(datetime.now(UTC), hours))
+            points = await history_db(request).route(mmsi, window_start(datetime.now(UTC), hours))
         except DB_ERRORS as exc:
-            raise HTTPException(503, f"Database unavailable: {exc}") from exc
+            raise fail(request, 503, Msg("err_db", {"error": exc})) from exc
         # Gaps and stats from ALL points; thinning only for drawing. Thinning
         # first made a continuous track look gappy and wrong in distance and
         # speed (found in review).
@@ -772,12 +778,12 @@ def create_app(
         )
 
     @app.get("/ships")
-    async def ships(hours: int = Query(24, ge=1, le=168)) -> list[ShipSeen]:
+    async def ships(request: Request, hours: int = Query(24, ge=1, le=168)) -> list[ShipSeen]:
         """Ships recorded in the last `hours`, including ones no longer live."""
         try:
-            return await history_db().ships(window_start(datetime.now(UTC), hours))
+            return await history_db(request).ships(window_start(datetime.now(UTC), hours))
         except DB_ERRORS as exc:
-            raise HTTPException(503, f"Database unavailable: {exc}") from exc
+            raise fail(request, 503, Msg("err_db", {"error": exc})) from exc
 
     @app.get("/tracks/{mmsi}/history")
     async def history(mmsi: int) -> HistoryResponse:
@@ -797,19 +803,27 @@ def create_app(
             await ws.close(code=1008)
             return
         await ws.accept()
+        # Phase 18: our texts in the language the page asked for (?lang=;
+        # WebSockets can't set headers from the browser).
+        lang = lang_from(ws.query_params.get("lang"))
         # Subscribe and take the snapshot with no await in between: both run in
         # one step of the event loop, so no update can fall into a gap.
         queue = rt.hub.subscribe()
         snapshot = {
             "type": "snapshot",
             "tracks": [t.model_dump(mode="json") for t in rt.store.snapshot()],
-            "alerts": [a.model_dump(mode="json") for a in rt.alerts.recent()],
+            "alerts": [a.localized(lang).model_dump(mode="json") for a in rt.alerts.recent()],
             "sensor": rt.sensor.last_sweep if rt.sensor else None,
             "dark": [d.model_dump(mode="json") for d in rt.sensor.dark] if rt.sensor else [],
         }
         try:
             await ws.send_json(snapshot)
             while (message := await queue.get()) is not None:
+                if lang != "en" and message.get("type") == "alert":
+                    # The hub publishes one English copy for everyone; each
+                    # client re-renders it in its own language.
+                    alert = Alert(**message["alert"]).localized(lang)
+                    message = {"type": "alert", "alert": alert.model_dump(mode="json")}
                 await ws.send_json(message)
             await ws.close(code=1013)  # dropped as slow client: "try again later"
         except WebSocketDisconnect:

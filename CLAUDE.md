@@ -97,7 +97,14 @@ Keep company names out of user-facing text (README, UI); they live here only.
 17a. Static AIS data (type, draught), EMODnet depth, impossible_position (draught > depth + 3 m); real feed: 2 ships in 24 h.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
 17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
+18. UI in English and Portuguese: typed dictionaries, EN | PT switch, backend renders its own messages per request.
 Next: to be decided with the developer (article, "Developer's view", or a new source).
+To do: a favicon. There is none (no <link rel="icon"> in frontend/index.html, no
+frontend/public/), so /favicon.ico falls through nginx's SPA fallback to index.html;
+add an icon file and make /favicon.ico a real asset (it must 404, not 200, if missing).
+To do: explain jargon in the UI. Technical labels (MMSI, AIS, AIS class, Class A/B, SOG,
+COG, draught, dark, EMODnet...) get a marker (e.g. an asterisk) and a short explanation on
+hover; also reachable without a mouse (focus/tap), and translated with the rest.
 (Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
@@ -155,3 +162,7 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
 - Don't put comments in shell commands for the user: zsh at the prompt doesn't treat `#` as a comment.
 - Before scoring against a reference map, check how much of the area it covers: a test that is
   "yes" almost everywhere (109 of 133 cells) proves nothing; measure intensity (lift) instead.
+- Text fetched from the backend in one language stays on screen after a language switch:
+  refetch (or re-render) everything the backend wrote when the language changes.
+- Changing a URL (e.g. adding a query string) means searching every matcher of it, tests and
+  e2e included: an anchored regex (`/\/live$/`) silently stopped matching.

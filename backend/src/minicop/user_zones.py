@@ -12,6 +12,7 @@ import asyncpg
 from pydantic import BaseModel, Field, field_validator
 
 from minicop.config import Area, Corner
+from minicop.i18n import Msg
 from minicop.zones import Zone
 
 MAX_VERTICES = 50
@@ -84,37 +85,35 @@ def _in_area(lat: float, lon: float, area: Area) -> bool:
     return any(lo[0] <= lat <= hi[0] and lo[1] <= lon <= hi[1] for lo, hi in area.boxes)
 
 
-def polygon_problem(polygon: list[Corner], area: Area | None) -> str | None:
+def polygon_problem(polygon: list[Corner], area: Area | None) -> Msg | None:
     """Why this polygon can't be an area, or None if it is fine."""
     n = len(polygon)
     if n < 3:
-        return "An area needs at least 3 points"
+        return Msg("poly_few_points")
     if len(set(polygon)) < 3:
-        return "An area needs at least 3 different points"
+        return Msg("poly_distinct")
     edges = [(polygon[i], polygon[(i + 1) % n]) for i in range(n)]
     for i in range(n):
         for j in range(i + 1, n):
             if j == i + 1 or (i == 0 and j == n - 1):
                 continue  # neighbouring edges share a vertex
             if _segments_touch(*edges[i], *edges[j]):
-                return "The area's edges cross or touch each other; draw it without crossings"
+                return Msg("poly_crossing")
     # After the crossing check (a symmetric bow tie also has zero signed area).
     # ~100 m2 at these latitudes: points in a line (or nearly) enclose nothing.
     if _area_deg2(polygon) < 1e-8:
-        return "The area's points are in a line; draw an area that encloses something"
+        return Msg("poly_line")
     if area is not None:
         for lat, lon in polygon:
             if not _in_area(lat, lon, area):
-                return f"Point {lat:.4f}, {lon:.4f} is outside the monitored area ({area.name})"
+                return Msg("poly_outside_point", {"lat": lat, "lon": lon, "area": area.name})
         # With several boxes, an edge between two boxes can leave them: sample it.
         for a, b in edges:
             for k in range(1, 20):
                 f = k / 20
                 lat, lon = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
                 if not _in_area(lat, lon, area):
-                    return (
-                        f"An edge leaves the monitored area ({area.name}) near {lat:.4f}, {lon:.4f}"
-                    )
+                    return Msg("poly_outside_edge", {"lat": lat, "lon": lon, "area": area.name})
     return None
 
 

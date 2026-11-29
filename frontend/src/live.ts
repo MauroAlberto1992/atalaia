@@ -1,4 +1,5 @@
 import { useAuth } from "./auth";
+import type { Lang } from "./i18n";
 import { useTrackStore } from "./store";
 import type { LiveMessage } from "./types";
 
@@ -7,7 +8,7 @@ const RECONNECT_DELAY_MS = 3000;
 // Opens WS /live and feeds the store. Reconnects forever; each new connection
 // starts with a snapshot, so the state is rebuilt without any extra logic.
 // Returns a function that stops it (used by React's effect cleanup).
-export function connectLive(): () => void {
+export function connectLive(lang: Lang): () => void {
   const { applyLive, setConnection } = useTrackStore.getState();
   let ws: WebSocket | null = null;
   let retryTimer: number | undefined;
@@ -16,7 +17,7 @@ export function connectLive(): () => void {
   const open = () => {
     setConnection("connecting");
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${scheme}://${location.host}/live`);
+    ws = new WebSocket(`${scheme}://${location.host}/live?lang=${lang}`);
     // A socket closed on purpose (cleanup, e.g. React StrictMode's double
     // mount) must not touch the state any more: its late "close" used to set
     // "Disconnected" while the new socket was streaming (review).
