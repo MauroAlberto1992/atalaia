@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { t, typeLabel, useLang, useT, type Key } from "./i18n";
 import { useTrackStore } from "./store";
+import { Term, type GlossKey } from "./Term";
 import type { HistoryWindow } from "./types";
 
 // AIS navigational status codes (ITU-R M.1371): labels in i18n.ts, "nav.<code>".
@@ -50,19 +51,23 @@ export function ShipPanel() {
   const now = useNow();
   if (!track && !historyShip) return null;
 
-  const rows: [string, string][] = track
+  // Labels with a glossary entry get a "*" and an explanation (phase 20).
+  const term = (key: GlossKey, label: string): ReactNode => (
+    <Term term={key} align="end">{label}</Term>
+  );
+  const rows: [ReactNode, string][] = track
     ? [
-        [tr("ship.mmsi"), String(track.mmsi)],
-        [tr("ship.aisClass"), track.ais_class === "B" ? tr("ship.classB") : "A"],
+        [term("mmsi", tr("ship.mmsi")), String(track.mmsi)],
+        [term("aisClass", tr("ship.aisClass")), track.ais_class === "B" ? tr("ship.classB") : "A"],
         [tr("ship.type"), track.ship_type_label ? typeLabel(lang, track.ship_type_label) : tr("ship.notReported")],
-        [tr("ship.draught"), track.draught_m != null ? tr("ship.declared", { value: track.draught_m.toFixed(1) }) : tr("ship.notReported")],
+        [term("draught", tr("ship.draught")), track.draught_m != null ? tr("ship.declared", { value: track.draught_m.toFixed(1) }) : tr("ship.notReported")],
         [tr("ship.length"), track.length_m != null ? tr("ship.declared", { value: track.length_m.toFixed(0) }) : tr("ship.notReported")],
         // EMODnet grid, ~115 m cells: approximate, and not for navigation.
-        [tr("ship.depth"), track.depth_m != null ? tr("ship.depthValue", { value: track.depth_m.toFixed(0) }) : tr("ship.na")],
+        [term("depth", tr("ship.depth")), track.depth_m != null ? tr("ship.depthValue", { value: track.depth_m.toFixed(0) }) : tr("ship.na")],
         // A hint from the last hour of positions, not a verdict (see context.toml).
-        [tr("ship.behaviour"), track.trawling ? tr("ship.trawling") : "—"],
+        [term("trawling", tr("ship.behaviour")), track.trawling ? tr("ship.trawling") : "—"],
         [
-          tr("ship.source"),
+          term("source", tr("ship.source")),
           // Confirmed by the (simulated) sensor in the last 2 minutes.
           track.sensor_seen && now - Date.parse(track.sensor_seen) < 120_000
             ? tr("ship.sourceFused")
@@ -70,9 +75,9 @@ export function ShipPanel() {
         ],
         [tr("ship.position"), `${track.latitude.toFixed(5)}, ${track.longitude.toFixed(5)}`],
         // Units stay "kn" and "nm" in both languages (as at sea).
-        [tr("ship.speed"), `${track.sog.toFixed(1)} kn`],
-        [tr("ship.course"), track.cog < 360 ? `${track.cog.toFixed(1)}°` : tr("ship.na")],
-        [tr("ship.heading"), track.true_heading === 511 ? tr("ship.na") : `${track.true_heading}°`],
+        [term("sog", tr("ship.speed")), `${track.sog.toFixed(1)} kn`],
+        [term("cog", tr("ship.course")), track.cog < 360 ? `${track.cog.toFixed(1)}°` : tr("ship.na")],
+        [term("heading", tr("ship.heading")), track.true_heading === 511 ? tr("ship.na") : `${track.true_heading}°`],
         [
           tr("ship.status"),
           NAV_CODES.has(track.navigational_status)
@@ -84,8 +89,8 @@ export function ShipPanel() {
     : historyShip
       ? [
           // Not on the live map: only what the database knows.
-          [tr("ship.mmsi"), String(historyShip.mmsi)],
-          [tr("ship.aisClass"), historyShip.ais_class === "B" ? tr("ship.classB") : "A"],
+          [term("mmsi", tr("ship.mmsi")), String(historyShip.mmsi)],
+          [term("aisClass", tr("ship.aisClass")), historyShip.ais_class === "B" ? tr("ship.classB") : "A"],
           [tr("ship.lastSeen"), tr("ship.notLive", { ago: ago(historyShip.last_seen, now) })],
         ]
       : [];
@@ -123,8 +128,8 @@ export function ShipPanel() {
       {window !== "live" && !dbRoute && !dbError && <p className="note">{tr("ship.loadingRoute")}</p>}
       {dbError && <p className="note error">{dbError}</p>}
       <dl>
-        {rows.map(([k, v]) => (
-          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+        {rows.map(([k, v], i) => (
+          <div key={i}><dt>{k}</dt><dd>{v}</dd></div>
         ))}
       </dl>
     </aside>

@@ -1,8 +1,22 @@
+import { useEffect, useRef } from "react";
 import { useAuth } from "./auth";
 import { LANGS, useLang, useT } from "./i18n";
 import { useTrackStore } from "./store";
+import { Term } from "./Term";
 
 export function StatusBar() {
+  // Publishes the bar's height as --status-h: on a phone it wraps onto several
+  // lines, and the panels below are placed from it (styles.css).
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty("--status-h", `${el.offsetHeight}px`),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const t = useT();
   const lang = useLang((s) => s.lang);
   const setLang = useLang((s) => s.setLang);
@@ -19,27 +33,31 @@ export function StatusBar() {
   const authRequired = useAuth((s) => s.required);
   const toggleDepth = useTrackStore((s) => s.toggleDepth);
   return (
-    <div className="status">
+    <div className="status" ref={bar}>
       <strong>MINI-COP</strong>
       <span className={`dot ${connection}`} />
       <span>{t(`status.${connection}`)}</span>
       <span className="sep">|</span>
-      <span>{t("status.ships", { count })}{stale > 0 && t("status.stale", { count: stale })}</span>
-      {trawling > 0 && <span className="trawl-count" title={t("status.trawlingHint")}>{t("status.trawling", { count: trawling })}</span>}
+      <span>{t("status.ships", { count })}{stale > 0 && <Term term="stale">{t("status.stale", { count: stale })}</Term>}</span>
+      {trawling > 0 && <span className="trawl-count" title={t("status.trawlingHint")}><Term term="trawling">{t("status.trawling", { count: trawling })}</Term></span>}
       {sensorOn && (
         <>
           <span className="sep">|</span>
           {/* Always labelled: simulated contacts must never pass for real ones. */}
-          <span className="sim">{t("status.simulated")}</span>
-          {darkCount > 0 && <span className="dark-count">{t("status.dark", { count: darkCount })}</span>}
-          <button className="chip" aria-pressed={showDetections} onClick={toggleDetections}>
-            {t("status.detections")}
-          </button>
+          <span className="sim"><Term term="simulated">{t("status.simulated")}</Term></span>
+          {darkCount > 0 && <span className="dark-count"><Term term="dark">{t("status.dark", { count: darkCount })}</Term></span>}
+          <Term term="detections">
+            <button className="chip" aria-pressed={showDetections} onClick={toggleDetections}>
+              {t("status.detections")}
+            </button>
+          </Term>
         </>
       )}
-      <button className="chip" aria-pressed={showDepth} onClick={toggleDepth} title={t("status.depthHint")}>
-        {t("status.depth")}
-      </button>
+      <Term term="depthLayer">
+        <button className="chip" aria-pressed={showDepth} onClick={toggleDepth} title={t("status.depthHint")}>
+          {t("status.depth")}
+        </button>
+      </Term>
       {authRequired && (
         <button className="chip" onClick={() => void useAuth.getState().logout()}>
           {t("status.logout")}
