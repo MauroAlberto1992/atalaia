@@ -46,3 +46,8 @@ No dependency changes. `docker compose up --build`, then use EN | PT in the stat
   language changes.
 - The first version of that fix called setState inside an effect. eslint caught it, and it
   became a subscription to the language store.
+- The e2e browser check in CI intercepted `/live` with `/\/live$/`, which stopped matching
+  once `?lang=` was added. No fake ships reached the map and the docker job failed. Caught
+  by CI, and reproduced locally against the production build: 0 ship pixels before the
+  fix, 181 after. A URL change needs a search for every place that matches that URL,
+  tests included.

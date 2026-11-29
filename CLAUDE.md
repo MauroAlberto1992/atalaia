@@ -164,3 +164,5 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
   "yes" almost everywhere (109 of 133 cells) proves nothing; measure intensity (lift) instead.
 - Text fetched from the backend in one language stays on screen after a language switch:
   refetch (or re-render) everything the backend wrote when the language changes.
+- Changing a URL (e.g. adding a query string) means searching every matcher of it, tests and
+  e2e included: an anchored regex (`/\/live$/`) silently stopped matching.
