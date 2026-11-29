@@ -1,4 +1,5 @@
 import type { FeatureCollection } from "geojson";
+import { t } from "./i18n";
 import type { DarkTrack, SensorSweep } from "./types";
 
 export interface SensorGeo {
@@ -29,24 +30,24 @@ export interface DarkInfo {
 export function darkInfo(d: DarkTrack): DarkInfo {
   const motion =
     d.sog !== null && d.cog !== null
-      ? `~${d.sog.toFixed(0)} kn heading ${d.cog.toFixed(0)}°`
-      : "speed not yet known";
-  const seen = `${d.detections} sensor detections, ${motion}`;
+      ? t("dark.moving", { sog: d.sog.toFixed(0), cog: d.cog.toFixed(0) })
+      : t("dark.still");
+  const seen = t("dark.seen", { count: d.detections, motion });
   if (d.possible_mmsi !== null) {
     const age = (d.possible_ais_age_min ?? 0).toFixed(0);
     return {
-      title: `${d.id}: possibly an AIS ship`,
+      title: t("dark.possibleTitle", { id: d.id }),
       lines: [
-        `${d.possible_name || "unnamed"} (MMSI ${d.possible_mmsi}), last AIS ${age} min ago, could be here.`,
+        t("dark.possibleLine", { name: d.possible_name || t("dark.unnamed"), mmsi: d.possible_mmsi, age }),
         seen,
-        "Not dark: no alert. SIMULATED sensor.",
+        t("dark.possibleNote"),
       ],
       mmsi: d.possible_mmsi,
     };
   }
   return {
-    title: `${d.id}: dark contact`,
-    lines: [`No AIS ship seen in the last hour could be here.`, seen, "SIMULATED sensor."],
+    title: t("dark.title", { id: d.id }),
+    lines: [t("dark.noShip"), seen, t("dark.note")],
     mmsi: null,
   };
 }
@@ -69,7 +70,7 @@ export function sensorToGeo(sweep: SensorSweep | null, dark: DarkTrack[]): Senso
     dark: {
       type: "FeatureCollection",
       features: dark.filter((d) => d.confirmed).map((d) => ({ type: "Feature" as const,
-        properties: { id: d.id, info: JSON.stringify(darkInfo(d)), possible: d.possible_mmsi !== null },
+        properties: { id: d.id, track: JSON.stringify(d), possible: d.possible_mmsi !== null },
         geometry: { type: "Point" as const, coordinates: [d.lon, d.lat] } })),
     },
   };

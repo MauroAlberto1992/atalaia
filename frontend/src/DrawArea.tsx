@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api, useT } from "./i18n";
 import { useTrackStore } from "./store";
 
 type Kind = "restricted" | "watch";
@@ -7,6 +8,7 @@ type Kind = "restricted" | "watch";
 // The backend validates (crossing edges, outside the monitored area, name
 // taken) and its message is shown as is.
 export function DrawArea() {
+  const t = useT();
   const drawing = useTrackStore((s) => s.drawing);
   const points = useTrackStore((s) => s.draft.length);
   const closed = useTrackStore((s) => s.draftClosed);
@@ -37,7 +39,7 @@ export function DrawArea() {
     const { draft } = useTrackStore.getState();
     setSaving(true);
     setError(null);
-    fetch("/api/zones", {
+    api("/api/zones", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: name.trim(), kind, polygon: draft }),
@@ -52,8 +54,8 @@ export function DrawArea() {
         }
         setNotice(
           body?.saved
-            ? `"${name.trim()}" created. Ships already inside are not alerted.`
-            : `"${name.trim()}" created, but not saved (no database): lost on restart.`,
+            ? t("draw.created", { name: name.trim() })
+            : t("draw.createdNotSaved", { name: name.trim() }),
         );
         useTrackStore.getState().cancelDraw(); // the map shows it when /live says so
       })
@@ -65,7 +67,7 @@ export function DrawArea() {
     return (
       <div className="draw-area">
         <button className="home-button" onClick={start}>
-          ✎ Draw area
+          {t("draw.button")}
         </button>
         {notice && <p className="note">{notice}</p>}
       </div>
@@ -75,10 +77,7 @@ export function DrawArea() {
   return (
     <div className="draw-area panel-box">
       {!closed ? (
-        <p className="note">
-          Click on the map to add points ({points} so far). Double-click, or click the first point,
-          to close the area. Esc cancels.
-        </p>
+        <p className="note">{t("draw.hint", { count: points })}</p>
       ) : (
         <form
           onSubmit={(e) => {
@@ -87,29 +86,29 @@ export function DrawArea() {
           }}
         >
           <label>
-            Name{" "}
+            {t("draw.name")}{" "}
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus required />
           </label>
-          <div className="sorts" role="group" aria-label="Area kind">
+          <div className="sorts" role="group" aria-label={t("draw.kind")}>
             {(["watch", "restricted"] as const).map((k) => (
               <button key={k} type="button" className="chip" aria-pressed={kind === k} onClick={() => setKind(k)}>
-                {k}
+                {t(`draw.kind.${k}`)}
               </button>
             ))}
           </div>
-          <p className="note">Alerts when a ship or a dark contact enters. Ships already inside are not alerted.</p>
+          <p className="note">{t("draw.alerts")}</p>
           {error && <p className="note error">{error}</p>}
           <button type="submit" className="home-button" disabled={saving || !name.trim()}>
-            Save
+            {t("draw.save")}
           </button>{" "}
           <button type="button" className="home-button" onClick={() => useTrackStore.getState().cancelDraw()}>
-            Cancel
+            {t("draw.cancel")}
           </button>
         </form>
       )}
       {!closed && (
         <button className="home-button" onClick={() => useTrackStore.getState().cancelDraw()}>
-          Cancel
+          {t("draw.cancel")}
         </button>
       )}
     </div>

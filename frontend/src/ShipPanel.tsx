@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
+import { t, typeLabel, useLang, useT, type Key } from "./i18n";
 import { useTrackStore } from "./store";
 import type { HistoryWindow } from "./types";
 
-// AIS navigational status codes (ITU-R M.1371).
-const NAV_STATUS: Record<number, string> = {
-  0: "Under way (engine)", 1: "At anchor", 2: "Not under command", 3: "Restricted manoeuvrability",
-  4: "Constrained by draught", 5: "Moored", 6: "Aground", 7: "Fishing", 8: "Under way (sailing)",
-  14: "AIS-SART", 15: "Not defined",
-};
+// AIS navigational status codes (ITU-R M.1371): labels in i18n.ts, "nav.<code>".
+const NAV_CODES = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15]);
 
 export function useNow(intervalMs = 1000): number {
   // Lazy initialiser: Date.now() runs once, not on every render.
@@ -21,9 +18,10 @@ export function useNow(intervalMs = 1000): number {
 
 export function ago(iso: string, now: number): string {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s ago`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ago`;
+  // t(), not useT(): callers are components that already re-render on a language change.
+  if (s < 60) return t("time.agoS", { s });
+  if (s < 3600) return t("time.agoM", { m: Math.floor(s / 60), s: s % 60 });
+  return t("time.agoH", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
 }
 
 function duration(seconds: number): string {
@@ -32,7 +30,7 @@ function duration(seconds: number): string {
 }
 
 const WINDOWS: { value: HistoryWindow; label: string }[] = [
-  { value: "live", label: "Live" },
+  { value: "live", label: "" }, // translated: "ship.window.live"
   { value: 1, label: "1 h" },
   { value: 6, label: "6 h" },
   { value: 24, label: "24 h" },
@@ -40,6 +38,8 @@ const WINDOWS: { value: HistoryWindow; label: string }[] = [
 ];
 
 export function ShipPanel() {
+  const tr = useT();
+  const lang = useLang((s) => s.lang);
   const track = useTrackStore((s) => (s.selected === null ? undefined : s.tracks[s.selected]));
   const historyShip = useTrackStore((s) => s.historyShip);
   const window = useTrackStore((s) => s.window);
@@ -52,69 +52,75 @@ export function ShipPanel() {
 
   const rows: [string, string][] = track
     ? [
-        ["MMSI", String(track.mmsi)],
-        ["AIS class", track.ais_class === "B" ? "B (small craft)" : "A"],
-        ["Type", track.ship_type_label || "not reported"],
-        ["Draught", track.draught_m != null ? `${track.draught_m.toFixed(1)} m (declared)` : "not reported"],
-        ["Length", track.length_m != null ? `${track.length_m.toFixed(0)} m (declared)` : "not reported"],
+        [tr("ship.mmsi"), String(track.mmsi)],
+        [tr("ship.aisClass"), track.ais_class === "B" ? tr("ship.classB") : "A"],
+        [tr("ship.type"), track.ship_type_label ? typeLabel(lang, track.ship_type_label) : tr("ship.notReported")],
+        [tr("ship.draught"), track.draught_m != null ? tr("ship.declared", { value: track.draught_m.toFixed(1) }) : tr("ship.notReported")],
+        [tr("ship.length"), track.length_m != null ? tr("ship.declared", { value: track.length_m.toFixed(0) }) : tr("ship.notReported")],
         // EMODnet grid, ~115 m cells: approximate, and not for navigation.
-        ["Depth here", track.depth_m != null ? `~${track.depth_m.toFixed(0)} m (EMODnet)` : "n/a"],
+        [tr("ship.depth"), track.depth_m != null ? tr("ship.depthValue", { value: track.depth_m.toFixed(0) }) : tr("ship.na")],
         // A hint from the last hour of positions, not a verdict (see context.toml).
-        ["Behaviour", track.trawling ? "compatible with trawling" : "—"],
+        [tr("ship.behaviour"), track.trawling ? tr("ship.trawling") : "—"],
         [
-          "Source",
+          tr("ship.source"),
           // Confirmed by the (simulated) sensor in the last 2 minutes.
           track.sensor_seen && now - Date.parse(track.sensor_seen) < 120_000
-            ? "AIS + sensor (SIMULATED)"
+            ? tr("ship.sourceFused")
             : "AIS",
         ],
-        ["Position", `${track.latitude.toFixed(5)}, ${track.longitude.toFixed(5)}`],
-        ["Speed", `${track.sog.toFixed(1)} kn`],
-        ["Course", track.cog < 360 ? `${track.cog.toFixed(1)}°` : "n/a"],
-        ["Heading", track.true_heading === 511 ? "n/a" : `${track.true_heading}°`],
-        ["Status", NAV_STATUS[track.navigational_status] ?? `Code ${track.navigational_status}`],
-        ["Last seen", ago(track.last_seen, now) + (track.stale ? " (stale)" : "")],
+        [tr("ship.position"), `${track.latitude.toFixed(5)}, ${track.longitude.toFixed(5)}`],
+        // Units stay "kn" and "nm" in both languages (as at sea).
+        [tr("ship.speed"), `${track.sog.toFixed(1)} kn`],
+        [tr("ship.course"), track.cog < 360 ? `${track.cog.toFixed(1)}°` : tr("ship.na")],
+        [tr("ship.heading"), track.true_heading === 511 ? tr("ship.na") : `${track.true_heading}°`],
+        [
+          tr("ship.status"),
+          NAV_CODES.has(track.navigational_status)
+            ? tr(`nav.${track.navigational_status}` as Key)
+            : tr("ship.statusCode", { code: track.navigational_status }),
+        ],
+        [tr("ship.lastSeen"), ago(track.last_seen, now) + (track.stale ? tr("ship.staleSuffix") : "")],
       ]
     : historyShip
       ? [
           // Not on the live map: only what the database knows.
-          ["MMSI", String(historyShip.mmsi)],
-          ["AIS class", historyShip.ais_class === "B" ? "B (small craft)" : "A"],
-          ["Last seen", `${ago(historyShip.last_seen, now)} (not live)`],
+          [tr("ship.mmsi"), String(historyShip.mmsi)],
+          [tr("ship.aisClass"), historyShip.ais_class === "B" ? tr("ship.classB") : "A"],
+          [tr("ship.lastSeen"), tr("ship.notLive", { ago: ago(historyShip.last_seen, now) })],
         ]
       : [];
 
   if (window === "live" && track) {
-    rows.push(["Distance", `${track.distance_nm.toFixed(2)} nm`]);
-    rows.push(["Avg speed", `${track.avg_speed_kn.toFixed(1)} kn`]);
+    rows.push([tr("ship.distance"), `${track.distance_nm.toFixed(2)} nm`]);
+    rows.push([tr("ship.avgSpeed"), `${track.avg_speed_kn.toFixed(1)} kn`]);
   } else if (dbRoute) {
     const st = dbRoute.stats;
-    rows.push(["Points", `${st.points}${dbRoute.thinned ? " (thinned)" : ""}`]);
-    rows.push(["Distance", `${st.distance_nm.toFixed(1)} nm`]);
-    rows.push(["Avg speed", `${st.avg_speed_kn.toFixed(1)} kn (moving)`]);
-    rows.push(["Longest gap", st.longest_gap_s > 0 ? duration(st.longest_gap_s) : "none"]);
+    rows.push([tr("ship.points"), `${st.points}${dbRoute.thinned ? tr("ship.thinned") : ""}`]);
+    rows.push([tr("ship.distance"), `${st.distance_nm.toFixed(1)} nm`]);
+    rows.push([tr("ship.avgSpeed"), tr("ship.moving", { value: st.avg_speed_kn.toFixed(1) })]);
+    rows.push([tr("ship.longestGap"), st.longest_gap_s > 0 ? duration(st.longest_gap_s) : tr("ship.none")]);
   }
 
-  const name = track?.ship_name || historyShip?.name || "Unknown";
+  const name = track?.ship_name || historyShip?.name || tr("ship.unknown");
   return (
     <aside className="panel">
       <header>
         <h2>{name}</h2>
-        <button onClick={() => select(null)} aria-label="Close">×</button>
+        <button onClick={() => select(null)} aria-label={tr("ship.close")}>×</button>
       </header>
-      <div className="windows" role="group" aria-label="Route window">
+      <div className="windows" role="group" aria-label={tr("ship.window")}>
         {WINDOWS.map((w) => (
           <button
-            key={w.label}
+            key={String(w.value)}
             className="chip"
             aria-pressed={window === w.value}
             onClick={() => setWindow(w.value)}
           >
-            {w.label}
+            {w.value === "live" ? tr("ship.window.live") : w.label}
           </button>
         ))}
       </div>
-      {window !== "live" && !dbRoute && !dbError && <p className="note">Loading route…</p>}
+      {window !== "live" && !dbRoute && !dbError && <p className="note">{tr("ship.loadingRoute")}</p>}
       {dbError && <p className="note error">{dbError}</p>}
       <dl>
         {rows.map(([k, v]) => (

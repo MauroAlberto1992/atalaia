@@ -2,11 +2,8 @@ import type { ShipSeen } from "./types";
 
 export type ShipSort = "recent" | "live" | "points";
 
-export const SHIP_SORTS: { value: ShipSort; label: string }[] = [
-  { value: "recent", label: "Recent" },
-  { value: "live", label: "Live first" },
-  { value: "points", label: "Points" },
-];
+// Labels: i18n.ts, "recent.sort.<value>".
+export const SHIP_SORTS: { value: ShipSort }[] = [{ value: "recent" }, { value: "live" }, { value: "points" }];
 
 // Pure: returns a new array, never mutates the input.
 // - recent: last seen first;

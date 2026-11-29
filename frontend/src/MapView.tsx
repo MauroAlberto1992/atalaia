@@ -17,10 +17,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import { routeBounds, routeToGeo } from "./routeGeo";
 import { chevronIcon, darkIcon, droneIcon, ICON_PIXEL_RATIO, movingIcon, stoppedIcon } from "./shipIcons";
-import { type DarkInfo, sensorToGeo } from "./sensorGeo";
+import { api, t, useLang } from "./i18n";
+import { darkInfo, type DarkInfo, sensorToGeo } from "./sensorGeo";
 import { zoneLabelPoints } from "./zoneLabels";
 import { useTrackStore } from "./store";
-import type { Corner, LngLat, Track, Zone } from "./types";
+import type { Corner, DarkTrack, LngLat, Track, Zone } from "./types";
 
 setWorkerUrl(workerUrl);
 
@@ -45,18 +46,19 @@ function zonePopupContent(name: string, kind: string, popup: Popup): HTMLElement
   title.className = "contact-title possible";
   title.textContent = name;
   const info = document.createElement("div");
-  info.textContent = `Drawn area (${kind}): alerts when a ship or a dark contact enters.`;
+  const kindLabel = kind === "watch" || kind === "restricted" ? t(`draw.kind.${kind}`) : kind;
+  info.textContent = t("map.zoneInfo", { kind: kindLabel });
   const btn = document.createElement("button");
-  btn.textContent = "Delete area";
+  btn.textContent = t("map.deleteArea");
   btn.onclick = () => {
     btn.disabled = true;
-    fetch(`/api/zones/${encodeURIComponent(name)}`, { method: "DELETE" })
+    api(`/api/zones/${encodeURIComponent(name)}`, { method: "DELETE" })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         popup.remove(); // the map redraws when /live says the areas changed
       })
       .catch((e: unknown) => {
-        info.textContent = `Could not delete: ${String(e)}`;
+        info.textContent = t("map.deleteFailed", { error: String(e) });
         btn.disabled = false;
       });
   };
@@ -79,7 +81,7 @@ function contactPopup(info: DarkInfo, popup: Popup): HTMLElement {
   if (info.mmsi !== null) {
     const mmsi = info.mmsi;
     const btn = document.createElement("button");
-    btn.textContent = `Show MMSI ${mmsi}`;
+    btn.textContent = t("map.showMmsi", { mmsi });
     btn.onclick = () => {
       useTrackStore.getState().select(mmsi);
       popup.remove();
@@ -90,8 +92,11 @@ function contactPopup(info: DarkInfo, popup: Popup): HTMLElement {
 }
 
 // Short credit for the map; the full EMODnet acknowledgement is in the README.
-const DEPTH_CREDIT =
-  'Depth: <a href="https://emodnet.ec.europa.eu/en/" target="_blank" rel="noreferrer">EMODnet</a> DTM 2024, EU, CC BY 4.0. Not for navigation.';
+// HTML (MapLibre attributions are HTML): only our own dictionary text goes in.
+const depthCredit = () =>
+  t("map.depthCredit", {
+    link: '<a href="https://emodnet.ec.europa.eu/en/" target="_blank" rel="noreferrer">EMODnet</a>',
+  });
 const STYLE_URL = "https://tiles.openfreemap.org/styles/dark"; // free, no API key
 const STOPPED_KNOTS = 0.5; // below this, show a circle instead of an arrow
 
@@ -183,7 +188,7 @@ export function MapView() {
     // Framed by the "whole area" button (store.goHome) and at start.
     let home: [[number, number], [number, number]] | null = null;
 
-    fetch("/api/area")
+    api("/api/area")
       .then((r) => r.json())
       .then((area: { boxes: Box[] }) => {
         // Frame the union of all boxes (e.g. mainland + Madeira + Azores).
@@ -229,7 +234,7 @@ export function MapView() {
       let zonesRequest = 0;
       const loadZones = () => {
         const mine = ++zonesRequest;
-        return fetch("/api/zones")
+        return api("/api/zones")
           .then((r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.json() as Promise<Zone[]>;
@@ -245,10 +250,18 @@ export function MapView() {
 
       // Depth shading (phase 17a): one image per bathymetry grid, hidden until toggled.
       // Inserted below the zones so areas and ships stay on top.
-      fetch("/api/bathymetry")
+      api("/api/bathymetry")
         .then((r) => r.json())
         .then((info: { available: boolean; attribution?: string; grids?: { south: number; west: number; north: number; east: number }[] }) => {
-          map.addControl(new AttributionControl({ compact: true, customAttribution: info.available ? DEPTH_CREDIT : undefined }));
+          // Rebuilt on a language change: the credit is our text (phase 18).
+          let credit: AttributionControl | null = null;
+          const addCredit = () => {
+            if (credit) map.removeControl(credit);
+            credit = new AttributionControl({ compact: true, customAttribution: info.available ? depthCredit() : undefined });
+            map.addControl(credit);
+          };
+          addCredit();
+          map.once("remove", useLang.subscribe(addCredit));
           if (!info.available || !info.grids) return;
           info.grids.forEach((g, i) => {
             map.addSource(`depth-${i}`, {
@@ -353,7 +366,7 @@ export function MapView() {
         const minutes = e.features?.[0]?.properties.minutes as number | undefined;
         if (minutes === undefined) return;
         const text = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
-        gapPopup.setLngLat(e.lngLat).setText(`No data for ${text}`).addTo(map);
+        gapPopup.setLngLat(e.lngLat).setText(t("map.noData", { duration: text })).addTo(map);
       });
       map.on("mouseleave", "db-gaps", () => gapPopup.remove());
 
@@ -378,10 +391,11 @@ export function MapView() {
       const darkPopup = new Popup({ closeButton: true, className: "contact-popup" });
       map.on("click", "dark-tracks", (e: MapLayerMouseEvent) => {
         if (useTrackStore.getState().drawing) return;
-        const p = e.features?.[0]?.properties as { info: string } | undefined;
+        const p = e.features?.[0]?.properties as { track: string } | undefined;
         if (!p) return;
-        // GeoJSON properties are flattened to strings, hence JSON.
-        const info = JSON.parse(p.info) as DarkInfo;
+        // GeoJSON properties are flattened to strings, hence JSON. The text is
+        // built now, in the current language, not when the data arrived.
+        const info = darkInfo(JSON.parse(p.track) as DarkTrack);
         darkPopup.setLngLat(e.lngLat).setDOMContent(contactPopup(info, darkPopup)).addTo(map);
       });
       // AIS ships also confirmed by the sensor: a thin cyan ring.

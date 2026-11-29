@@ -8,6 +8,7 @@ import {
   loadShownGroups,
   saveShownGroups,
 } from "./alertFilter";
+import { useT } from "./i18n";
 import { useNow } from "./ShipPanel";
 import { useTrackStore } from "./store";
 import type { Alert } from "./types";
@@ -30,14 +31,13 @@ const ICON: Record<Alert["kind"], string> = {
   type_mismatch: "≠",
 };
 
-const GROUP_LABEL: Record<AlertGroup, string> = { zones: "Zones", behaviour: "Behaviour", system: "System" };
-
 function hhmm(iso: string): string {
   // 24h clock: compact and unambiguous in an operations view.
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
 export function AlertPanel() {
+  const t = useT();
   const alerts = useTrackStore((s) => s.alerts);
   const focusAlert = useTrackStore((s) => s.focusAlert);
   const markSeen = useTrackStore((s) => s.markSeen);
@@ -66,10 +66,10 @@ export function AlertPanel() {
     // this list: the "new alerts" badge still counts everything.
     <section className="alerts" onMouseEnter={markSeen} onTouchStart={markSeen}>
       <header>
-        <h3>Alerts</h3>
-        <div className="filters" role="group" aria-label="Filter alerts">
-          <button className="chip attention" aria-pressed={attention} onClick={() => setAttention(!attention)} title="Last hour, highest priority first">
-            Attention
+        <h3>{t("alerts.title")}</h3>
+        <div className="filters" role="group" aria-label={t("alerts.filter")}>
+          <button className="chip attention" aria-pressed={attention} onClick={() => setAttention(!attention)} title={t("alerts.attentionHint")}>
+            {t("alerts.attention")}
           </button>
           {ALERT_GROUPS.map((g) => (
             <button
@@ -78,12 +78,12 @@ export function AlertPanel() {
               aria-pressed={shown.has(g)}
               onClick={() => toggle(g)}
             >
-              {GROUP_LABEL[g]} {counts[g]}
+              {t(`alerts.group.${g}`)} {counts[g]}
             </button>
           ))}
           {!allShown && (
             <button className="chip all" onClick={() => update(new Set(ALERT_GROUPS))}>
-              All
+              {t("alerts.all")}
             </button>
           )}
         </div>
@@ -103,7 +103,7 @@ export function AlertPanel() {
           </li>
         ))}
         {visible.length === 0 && (
-          <li className="empty">{attention ? "Nothing in the last hour" : "No alerts in the selected groups"}</li>
+          <li className="empty">{t(attention ? "alerts.emptyAttention" : "alerts.emptyGroups")}</li>
         )}
       </ul>
     </section>
