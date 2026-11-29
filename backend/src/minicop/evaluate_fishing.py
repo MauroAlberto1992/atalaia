@@ -31,6 +31,7 @@ from minicop.config import BACKEND_DIR
 from minicop.context import implausible_static, load_context_config
 from minicop.events import Track
 from minicop.history import ShipHistory
+from minicop.i18n import render
 
 
 def cell_key(lat: float, lon: float, deg: float = 0.1) -> str:
@@ -124,7 +125,7 @@ async def main(hours: int, area: str, year: int) -> None:
         )
         reason = implausible_static(t, ctx)
         if reason:
-            odd.append(f"  {ship['mmsi']} {ship['name']!r}: {reason}")
+            odd.append(f"  {ship['mmsi']} {render(reason)}")
     print(f"Ships with implausible declared static data: {len(odd)} of {len(ships)} with a draught")
     print("\n".join(odd))
     print(gfw["citation"])

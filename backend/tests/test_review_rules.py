@@ -14,8 +14,16 @@ from minicop.bathymetry import load_bathymetry
 from minicop.config import Area
 from minicop.context import ContextConfig, ContextMonitor
 from minicop.events import PositionEvent, Track
+from minicop.i18n import render
 from minicop.user_zones import UserZoneIn, polygon_problem
 from minicop.zones import Zone
+
+
+def problem_text(*args):
+    """The English text of a polygon problem, or None."""
+    msg = polygon_problem(*args)
+    return render(msg) if msg else None
+
 
 T0 = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 TRI = [[36.9, -8.5], [36.9, -8.4], [36.81, -8.45]]
@@ -43,10 +51,10 @@ def test_api_refuses_a_name_that_could_never_be_deleted():
 
 
 def test_points_in_a_line_and_pinched_polygons_are_refused():
-    assert "line" in (polygon_problem([(37.0, -8.0), (37.01, -8.0), (37.02, -8.0)], None) or "")
+    assert "line" in (problem_text([(37.0, -8.0), (37.01, -8.0), (37.02, -8.0)], None) or "")
     # The 4th vertex lies on the first edge: the polygon pinches itself there.
     pinched = [(37.0, -8.0), (37.0, -7.9), (36.95, -7.95), (37.0, -7.95), (36.9, -7.9)]
-    assert "touch" in (polygon_problem(pinched, None) or "")
+    assert "touch" in (problem_text(pinched, None) or "")
 
 
 def test_an_edge_between_two_boxes_must_stay_inside_them():
@@ -56,7 +64,7 @@ def test_an_edge_between_two_boxes_must_stay_inside_them():
         name="two boxes", boxes=[((36.0, -10.0), (37.0, -9.0)), ((36.0, -8.0), (37.0, -7.0))]
     )
     poly = [(36.5, -9.5), (36.6, -7.5), (36.4, -7.5)]
-    assert "leaves the monitored area" in (polygon_problem(poly, area) or "")
+    assert "leaves the monitored area" in (problem_text(poly, area) or "")
 
 
 def test_sog_not_available_is_never_speeding():

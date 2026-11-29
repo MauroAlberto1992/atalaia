@@ -20,6 +20,7 @@ from minicop.config import BACKEND_DIR
 from minicop.events import Track
 from minicop.geo import haversine_nm
 from minicop.history import ShipHistory
+from minicop.i18n import Msg
 
 DEFAULT_FILE = BACKEND_DIR / "config" / "context.toml"
 
@@ -97,9 +98,16 @@ class BehaviourMonitor:
                 AlertKind.TYPE_MISMATCH,
                 track,
                 track.last_seen,
-                f"{name}: declared {track.ship_type_label.lower() or 'merchant'} vessel, "
-                f"but its behaviour has been compatible with trawling for {minutes:.0f} min "
-                f"(mostly {self.cfg.speed_min_kn:g}-{self.cfg.speed_max_kn:g} kn).",
+                Msg(
+                    "type_mismatch",
+                    {
+                        "ship": name,
+                        "type": track.ship_type_label or "merchant",
+                        "minutes": minutes,
+                        "low": self.cfg.speed_min_kn,
+                        "high": self.cfg.speed_max_kn,
+                    },
+                ),
             )
         ]
 

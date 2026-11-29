@@ -8,7 +8,15 @@ from minicop.alerts import AlertEngine
 from minicop.api import create_app
 from minicop.config import Area
 from minicop.events import PositionEvent, Track
+from minicop.i18n import render
 from minicop.user_zones import UserZoneIn, polygon_problem
+
+
+def problem_text(*args):
+    """The English text of a polygon problem, or None."""
+    msg = polygon_problem(*args)
+    return render(msg) if msg else None
+
 
 ORIGIN = {"origin": "http://testserver"}  # /live only accepts its own site (security)
 
@@ -41,7 +49,7 @@ def test_a_plain_box_is_fine():
 
 def test_crossing_edges_are_refused():
     bow_tie = [BOX[0], BOX[2], BOX[1], BOX[3]]  # diagonals cross in the middle
-    assert "cross" in (polygon_problem(bow_tie, ALGARVE) or "")
+    assert "cross" in (problem_text(bow_tie, ALGARVE) or "")
 
 
 def test_repeated_points_are_refused():
@@ -50,7 +58,7 @@ def test_repeated_points_are_refused():
 
 def test_points_outside_the_monitored_area_are_refused():
     madeira = [(32.7, -16.9), (32.7, -16.8), (32.6, -16.85)]
-    assert "outside" in (polygon_problem(madeira, ALGARVE) or "")
+    assert "outside" in (problem_text(madeira, ALGARVE) or "")
 
 
 def test_concave_polygon_is_fine():

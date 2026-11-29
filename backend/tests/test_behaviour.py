@@ -9,6 +9,7 @@ from minicop.alerts import AlertEngine, AlertKind, load_priority_config, score
 from minicop.behaviour import BehaviourMonitor, load_fishing_config, trawling_share
 from minicop.events import Track
 from minicop.history import ShipHistory
+from minicop.i18n import render
 from minicop.zones import Zone
 
 CFG = load_fishing_config()
@@ -120,7 +121,7 @@ def test_priority_adds_up_with_its_reasons():
     restricted = Zone(name="No-go", kind="restricted", alert_on_entry=True, polygon=BOX)
     p, reasons = score(AlertKind.TYPE_MISMATCH, t, 36.95, -8.40, [restricted], PRIO)
     assert p == 45 + 20 + 10
-    assert reasons == [
+    assert [render(r) for r in reasons] == [
         "type mismatch (+45)",
         "inside restricted area No-go (+20)",
         "behaviour compatible with trawling (+10)",

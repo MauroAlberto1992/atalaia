@@ -12,11 +12,13 @@ from collections import deque
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
 from minicop.config import BACKEND_DIR
 from minicop.events import Track
+from minicop.i18n import Lang, Msg, render
 from minicop.ports import PORT_MARGIN_NM
 from minicop.zones import Zone
 
@@ -67,6 +69,23 @@ class Alert(BaseModel):
     # Phase 17b: how much attention it deserves, 0-100, and why (config/priority.toml).
     priority: int = 0
     reasons: list[str] = []
+    # Phase 18: the message and the reasons as template keys + parameters, so
+    # they can be rendered in the language each client asks for. `message` and
+    # `reasons` above hold the English text (logs, tests, default).
+    msg_key: str = ""
+    msg_params: dict[str, Any] = {}
+    reason_msgs: list[tuple[str, dict[str, Any]]] = []
+
+    def localized(self, lang: Lang) -> "Alert":
+        """This alert with its message and reasons in `lang`."""
+        if lang == "en" or not self.msg_key:
+            return self
+        return self.model_copy(
+            update={
+                "message": render(Msg(self.msg_key, self.msg_params), lang),
+                "reasons": [render(Msg(k, p), lang) for k, p in self.reason_msgs],
+            }
+        )
 
 
 class PriorityConfig(BaseModel):
@@ -81,25 +100,25 @@ def load_priority_config(path: Path = BACKEND_DIR / "config" / "priority.toml") 
 
 def score(
     kind: "AlertKind", track: Track, lat: float, lon: float, zones: list[Zone], cfg: PriorityConfig
-) -> tuple[int, list[str]]:
+) -> tuple[int, list[Msg]]:
     """Priority and its reasons. Pure: the same inputs always give the same score."""
     base = cfg.base.get(kind.value, 0)
-    reasons = [f"{kind.value.replace('_', ' ')} (+{base})"]
+    reasons = [Msg("reason_base", {"kind": kind.value, "points": base})]
     total = base
     areas = [z for z in zones if z.kind != "port" and z.contains(lat, lon)]
     restricted = [z for z in areas if z.kind == "restricted"]
     watched = [z for z in areas if z.kind == "watch"]
     if restricted:
-        total += cfg.bonus["restricted_area"]
-        reasons.append(
-            f"inside restricted area {restricted[0].name} (+{cfg.bonus['restricted_area']})"
-        )
+        bonus = cfg.bonus["restricted_area"]
+        total += bonus
+        reasons.append(Msg("reason_restricted", {"zone": restricted[0].name, "points": bonus}))
     elif watched:
-        total += cfg.bonus["watch_area"]
-        reasons.append(f"inside watch area {watched[0].name} (+{cfg.bonus['watch_area']})")
+        bonus = cfg.bonus["watch_area"]
+        total += bonus
+        reasons.append(Msg("reason_watch", {"zone": watched[0].name, "points": bonus}))
     if track.trawling:
         total += cfg.bonus["trawling"]
-        reasons.append(f"behaviour compatible with trawling (+{cfg.bonus['trawling']})")
+        reasons.append(Msg("reason_trawling", {"points": cfg.bonus["trawling"]}))
     return min(100, total), reasons
 
 
@@ -124,7 +143,7 @@ class AlertEngine:
         kind: AlertKind,
         track: Track,
         at: datetime,
-        message: str,
+        message: Msg,
         zone: str | None = None,
         other_mmsi: int | None = None,
         lat: float | None = None,
@@ -137,14 +156,17 @@ class AlertEngine:
         prio, reasons = score(kind, track, where_lat, where_lon, self._zones, self._priority)
         alert = Alert(
             priority=prio,
-            reasons=reasons,
+            reasons=[render(r) for r in reasons],
+            reason_msgs=[(r.key, r.params) for r in reasons],
+            msg_key=message.key,
+            msg_params=message.params,
             id=self._next_id,
             kind=kind,
             mmsi=track.mmsi,
             ship_name=track.ship_name or str(track.mmsi),
             zone=zone,
             at=at,
-            message=message,
+            message=render(message),
             other_mmsi=other_mmsi,
             lat=lat,
             lon=lon,
@@ -179,7 +201,7 @@ class AlertEngine:
             z for z in self._zones if z.alert_on_entry and z.kind != "port" and z.contains(lat, lon)
         ]
 
-    def _raise(self, kind: AlertKind, track: Track, zone: str, at: datetime, message: str) -> Alert:
+    def _raise(self, kind: AlertKind, track: Track, zone: str, at: datetime, message: Msg) -> Alert:
         return self.record(kind, track, at, message, zone=zone)
 
     def on_track(self, track: Track) -> list[Alert]:
@@ -202,7 +224,7 @@ class AlertEngine:
                         track,
                         zone.name,
                         track.last_seen,
-                        f"{name} entered {zone.name}",
+                        Msg("enter", {"ship": name, "zone": zone.name}),
                     )
                 )
             if zone.alert_on_entry and left:
@@ -212,7 +234,7 @@ class AlertEngine:
                         track,
                         zone.name,
                         track.last_seen,
-                        f"{name} left {zone.name}",
+                        Msg("exit", {"ship": name, "zone": zone.name}),
                     )
                 )
             if (
@@ -229,8 +251,15 @@ class AlertEngine:
                         track,
                         zone.name,
                         track.last_seen,
-                        f"{name} at {track.sog:.1f} kn in {zone.name} "
-                        f"(limit {zone.max_speed_kn:g} kn)",
+                        Msg(
+                            "speeding",
+                            {
+                                "ship": name,
+                                "sog": track.sog,
+                                "zone": zone.name,
+                                "limit": zone.max_speed_kn,
+                            },
+                        ),
                     )
                 )
 
@@ -249,7 +278,7 @@ class AlertEngine:
             return []
         ports = {z.name for z in self._zones if z.kind == "port"}
         return [
-            self._raise(AlertKind.DARK, track, zone, now, f"{name} went dark inside {zone}")
+            self._raise(AlertKind.DARK, track, zone, now, Msg("dark", {"ship": name, "zone": zone}))
             for zone in sorted(self._inside.get(track.mmsi, set()) - ports)
         ]
 

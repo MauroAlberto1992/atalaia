@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from minicop.alerts import Alert, AlertEngine, AlertKind
 from minicop.anomalies import DEFAULT_ANOMALIES_FILE
 from minicop.events import Track
+from minicop.i18n import Msg
 
 Region = tuple[int, int]
 
@@ -200,7 +201,7 @@ class CoverageMonitor:
         lat, lon = self._centroid(gap)
         ships = sorted(gap.ships.values(), key=lambda t: t.last_seen)
         names = [t.ship_name or str(t.mmsi) for t in ships]
-        listed = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+        more = len(names) - 5
         spread_s = (gap.last_silent - gap.first_silent).total_seconds()
         # The alert is attached to the first ship that went silent, so the
         # map can fly there; the message carries the whole cohort.
@@ -208,8 +209,18 @@ class CoverageMonitor:
             AlertKind.COVERAGE_LOST,
             ships[0],
             gap.opened_at,
-            f"Coverage lost near {self._where(lat, lon)}: {len(ships)} ships went silent "
-            f"within {spread_s:.0f} s ({listed})",
+            # Flat parameters (no message inside a message): alerts travel as JSON
+            # to /live and are re-rendered there in each client's language.
+            Msg(
+                "coverage_lost_more" if more > 0 else "coverage_lost",
+                {
+                    "where": self._where(lat, lon),
+                    "count": len(ships),
+                    "spread": spread_s,
+                    "names": ", ".join(names[:5]),
+                    "more": more,
+                },
+            ),
         )
 
     def _restored_alert(self, gap: CoverageGap, track: Track) -> Alert:
@@ -219,6 +230,13 @@ class CoverageMonitor:
             AlertKind.COVERAGE_RESTORED,
             track,
             track.last_seen,
-            f"Coverage restored near {self._where(lat, lon)} after {minutes:.0f} min "
-            f"({len(gap.returned)} of {len(gap.ships)} ships back)",
+            Msg(
+                "coverage_restored",
+                {
+                    "where": self._where(lat, lon),
+                    "minutes": minutes,
+                    "back": len(gap.returned),
+                    "total": len(gap.ships),
+                },
+            ),
         )
