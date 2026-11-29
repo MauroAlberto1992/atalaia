@@ -30,6 +30,7 @@ class StaticEvent(BaseModel):
     mmsi: int
     ship_type: int | None = None
     draught_m: float | None = None  # Class A only; message 24 has no draught
+    length_m: float | None = None  # Dimension A + B (phase 17b)
 
 
 class Track(BaseModel):
@@ -55,6 +56,7 @@ class Track(BaseModel):
     ship_type: int | None = None
     ship_type_label: str = ""
     draught_m: float | None = None
+    length_m: float | None = None  # declared (Dimension A + B), phase 17b
     depth_m: float | None = None
     # Phase 17b: recent history mostly at trawling speed (a hint, not a verdict).
     trawling: bool = False

@@ -15,6 +15,7 @@ export interface Track {
   ship_type?: number | null;
   ship_type_label?: string;
   draught_m?: number | null;
+  length_m?: number | null; // declared (AIS Dimension A + B)
   depth_m?: number | null;
   trawling?: boolean; // phase 17b: recent history mostly at trawling speed (a hint)
   stale: boolean; // silent for 10+ min

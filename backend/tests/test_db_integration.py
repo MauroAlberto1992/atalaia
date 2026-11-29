@@ -60,6 +60,7 @@ def test_migrations_apply_once():
                 "002_ais_class.sql",
                 "003_user_zones.sql",
                 "004_ship_static.sql",
+                "005_ship_length.sql",
             ]
             assert await migrate(conn) == []  # idempotent
             hypertables = await conn.fetchval(
@@ -359,7 +360,7 @@ def test_fishing_evaluation_runs_on_recorded_data(tmp_path, monkeypatch, capsys)
                 )
             )
         await conn.copy_records_to_table("positions", records=rows, columns=POSITION_COLUMNS)
-        await conn.execute("INSERT INTO ships VALUES (3, 'CARNIDE', $1, $1, 60, 24.8)", now)
+        await conn.execute("INSERT INTO ships VALUES (3, 'CARNIDE', $1, $1, 60, 24.8, 20)", now)
         await conn.close()
 
     run(seed())

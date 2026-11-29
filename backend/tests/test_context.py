@@ -39,13 +39,13 @@ def frame(name: str) -> str:
 
 def test_class_a_static_gives_type_and_draught_in_metres():
     e = parse_static(frame("ShipStaticData_3.json"))  # GLORIOUS MAPLE, cargo
-    assert e == StaticEvent(mmsi=370732000, ship_type=70, draught_m=10.6)
+    assert e == StaticEvent(mmsi=370732000, ship_type=70, draught_m=10.6, length_m=200.0)
 
 
 def test_class_b_part_a_is_ignored_and_part_b_gives_the_type():
     assert parse_static(frame("StaticDataReport_1.json")) is None  # part A: name only
     e = parse_static(frame("StaticDataReport_5.json"))
-    assert e == StaticEvent(mmsi=225987240, ship_type=36, draught_m=None)  # sailing
+    assert e == StaticEvent(mmsi=225987240, ship_type=36, draught_m=None, length_m=14.0)  # sailing
 
 
 def test_position_frames_are_not_static():

@@ -34,7 +34,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
 .panel dl { margin: 10px 0 0; }
 .panel dl div { display: flex; justify-content: space-between; padding: 3px 0; border-top: 1px solid var(--border); }
 .panel dt { color: var(--muted); }
-.panel dd { margin: 0; }
+.panel dd { margin: 0; text-align: right; }
+/* A long value wraps under itself, never glued to its label ("Behaviourcompatible"). */
+.panel dl > div { gap: 12px; }
 
 .status .sim { color: #fbbf24; font-size: 11px; letter-spacing: 0.05em; }
 .status .dark-count { color: #fca5a5; }

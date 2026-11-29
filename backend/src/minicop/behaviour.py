@@ -32,6 +32,7 @@ class FishingConfig(BaseModel):
     min_share: float
     min_depth_m: float
     mismatch_after_min: float
+    max_length_m: float = 150.0
 
 
 def load_fishing_config(path: Path = DEFAULT_FILE) -> FishingConfig:
@@ -71,6 +72,8 @@ class BehaviourMonitor:
             return False
         if track.depth_m is not None and track.depth_m < self.cfg.min_depth_m:
             return False
+        if track.length_m is not None and track.length_m > self.cfg.max_length_m:
+            return False  # a merchant ship slow-steaming at trawling speed
         points = history.recent(track.last_seen - timedelta(minutes=self.cfg.window_min))
         share = trawling_share(points, self.cfg)
         return share is not None and share >= self.cfg.min_share

@@ -37,3 +37,7 @@ min_depth_m = 10         # not in harbours or very shallow water (depth unknown:
 # Declared type mismatch: trawling-like behaviour this long by a ship declared
 # as cargo (70-79) or tanker (80-89).
 mismatch_after_min = 60
+# Ships longer than this are never "trawling-like": the largest trawler afloat,
+# Annelies Ilena, is ~145 m (Irish Times; VesselFinder: LOA 144.6 m). Added after
+# a 300 m-class container ship slow-steaming at 5.5 kn was flagged (17b test).
+max_length_m = 150

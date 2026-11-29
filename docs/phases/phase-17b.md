@@ -6,7 +6,8 @@
    vessel (the largest cruise ship draws 9.25 m). Worded "declared AIS data looks wrong".
 2. **Behaviour compatible with trawling** (a flag on the track, shown in the ship panel): over
    the last hour (at least 30 min of history), >= 70% of the time at 2.5-5.5 kn (Bastardie et al.,
-   PLOS ONE 2016), not in water shallower than 10 m. On the map: an orange ring around those
+   PLOS ONE 2016), not in water shallower than 10 m, and never for a ship declared longer than
+   150 m (the largest trawler afloat is ~145 m). On the map: an orange ring around those
    ships and "N trawling-like" in the status bar (added after the developer asked how to find them).
 3. **Declared type mismatch** (`type_mismatch`): a ship declared as cargo or tanker with that
    behaviour for an hour, once per ship.
@@ -17,6 +18,7 @@
    `python -m minicop.evaluate_fishing`.
 
 ## Evaluation (developer's Mac, whole coast, 24 h of real AIS; GFW 2024)
+Measured before the 150 m length rule (see "What the agent got wrong"); to be re-run with it.
 | | Trawling-like positions | All positions |
 |---|---|---|
 | Positions (ships) | 838 (39) | 17 593 (455) |
@@ -52,6 +54,7 @@ docker compose exec backend python -m minicop.evaluate_fishing --hours 24
 ## What the agent got wrong
 | Problem | How it was caught | What changed |
 |---|---|---|
+| **Speed alone flagged a merchant ship.** A container ship (MSC MADISON II, MMSI 636..., ~300 m class) slow-steaming north at 5.5 kn in a straight line showed "compatible with trawling". The literature warned that speed rules are limited; the rule had no guard against large ships. | The developer's live test on the map, with the new orange ring. | Declared length (AIS Dimension A + B, now parsed, kept and recorded, migration 005): ships longer than 150 m are never trawling-like. Ships with no declared length keep the speed-only rule: a stated limitation. |
 | The trawling flag was only visible by opening each ship's panel: no way to find the flagged ships. | The developer asked "how do I know which one to click?". | Orange ring on the map and a count in the status bar; verified in a browser. |
 | Run instructions had a shell comment (`# ~130 MB`) after a command; the Mac's zsh doesn't treat `#` as a comment at the prompt, tried to expand `~130` and stopped. | The developer's terminal. | Commands given without inline comments. |
 | `Date.now()` in the alerts panel's render made the component impure. | ESLint (React rules). | The existing `useNow` hook (also moves the "last hour" window without new alerts). |

@@ -44,18 +44,29 @@ def parse_static(raw: str | bytes) -> StaticEvent | None:
             ship_type = int(body.get("Type") or 0) or None
             # Metres in the captured frames (e.g. 10.6 for a cargo ship); 0 = not available.
             draught = float(body.get("MaximumStaticDraught") or 0) or None
+            length = _length(body.get("Dimension"))
         else:
             part_b = body.get("ReportB") or {}
             if not body.get("PartNumber") or not part_b.get("Valid"):
                 return None  # part A: name only
             ship_type = int(part_b.get("ShipType") or 0) or None
             draught = None
+            length = _length(part_b.get("Dimension"))
     except (ValidationError, KeyError, TypeError, ValueError) as exc:
         log.warning("Dropping malformed static frame: %s | frame: %.200s", exc, raw)
         return None
-    if ship_type is None and draught is None:
+    if ship_type is None and draught is None and length is None:
         return None
-    return StaticEvent(mmsi=mmsi, ship_type=ship_type, draught_m=draught)
+    return StaticEvent(mmsi=mmsi, ship_type=ship_type, draught_m=draught, length_m=length)
+
+
+def _length(dimension: object) -> float | None:
+    """Length = A + B (metres from the AIS antenna to bow and stern), as in the
+    captured frames (e.g. A 33 + B 7 = 40 m). All zeros = not available."""
+    if not isinstance(dimension, dict):
+        return None
+    length = float(dimension.get("A") or 0) + float(dimension.get("B") or 0)
+    return length or None
 
 
 def parse_position(raw: str | bytes) -> PositionReport | None:

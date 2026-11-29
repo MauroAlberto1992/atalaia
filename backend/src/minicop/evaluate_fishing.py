@@ -62,6 +62,10 @@ async def main(hours: int, area: str, year: int) -> None:
         ships = await conn.fetch(
             "SELECT mmsi, name, ship_type, draught_m FROM ships WHERE draught_m IS NOT NULL"
         )
+        lengths = {
+            r["mmsi"]: r["length_m"]
+            for r in await conn.fetch("SELECT mmsi, length_m FROM ships WHERE length_m IS NOT NULL")
+        }
     finally:
         await conn.close()
 
@@ -72,7 +76,8 @@ async def main(hours: int, area: str, year: int) -> None:
         h = histories[r["mmsi"]]
         h.add(r["lat"], r["lon"], r["time"])
         share = trawling_share(h.recent(r["time"] - timedelta(minutes=cfg.window_min)), cfg)
-        is_trawling = share is not None and share >= cfg.min_share
+        too_long = lengths.get(r["mmsi"], 0) > cfg.max_length_m  # same rule as the live flag
+        is_trawling = share is not None and share >= cfg.min_share and not too_long
         hrs = trawl_hours.get(cell_key(r["lat"], r["lon"]), 0.0)
         for label in ("all", "trawling") if is_trawling else ("all",):
             s = stats[label]

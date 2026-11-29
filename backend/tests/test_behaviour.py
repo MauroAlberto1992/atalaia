@@ -144,3 +144,16 @@ def test_gfw_cell_keys_match_the_lower_left_corner():
 
     assert cell_key(36.95, -8.43) == "36.9,-8.5"  # floor, also for negative longitudes
     assert cell_key(37.0, -8.4) == "37.0,-8.4"  # exact edges: no floating-point slip to 36.9
+
+
+def test_a_long_merchant_ship_slow_steaming_is_not_trawling_like():
+    """17b test on the real feed: a container ship (~300 m class) at 5.5 kn in a
+    straight line was flagged. Longer than the largest trawler (~145 m): never."""
+    mon = BehaviourMonitor(CFG, AlertEngine([]))
+    slow = towing(60, 5.0, leg_min=999)  # straight, 5 kn
+    big = track(slow, None).model_copy(update={"length_m": 300.0})
+    small = track(slow, None, mmsi=2).model_copy(update={"length_m": 40.0})
+    unknown = track(slow, None, mmsi=3)
+    assert not mon.is_trawling(big, history(slow))
+    assert mon.is_trawling(small, history(slow))  # speed alone: a 40 m boat could be trawling
+    assert mon.is_trawling(unknown, history(slow))  # no length declared: the stated limitation
