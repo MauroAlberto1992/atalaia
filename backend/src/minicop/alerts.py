@@ -7,12 +7,15 @@ Rules:
 - dark: ship goes stale (stops transmitting) while inside any zone.
 """
 
+import tomllib
 from collections import deque
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 
 from pydantic import BaseModel
 
+from minicop.config import BACKEND_DIR
 from minicop.events import Track
 from minicop.ports import PORT_MARGIN_NM
 from minicop.zones import Zone
@@ -43,6 +46,10 @@ class AlertKind(StrEnum):
     DARK_IN_ZONE = "dark_in_zone"
     # Environmental context (context.py): a position the seabed says is wrong.
     IMPOSSIBLE_POSITION = "impossible_position"
+    # Declared static data no ship of that kind could have (phase 17b).
+    IMPLAUSIBLE_STATIC = "implausible_static"
+    # Trawling-like behaviour by a ship declared as cargo or tanker (phase 17b).
+    TYPE_MISMATCH = "type_mismatch"
 
 
 class Alert(BaseModel):
@@ -57,10 +64,53 @@ class Alert(BaseModel):
     # Where it happened, for alerts not tied to an AIS ship (dark vessels).
     lat: float | None = None
     lon: float | None = None
+    # Phase 17b: how much attention it deserves, 0-100, and why (config/priority.toml).
+    priority: int = 0
+    reasons: list[str] = []
+
+
+class PriorityConfig(BaseModel):
+    base: dict[str, int]
+    bonus: dict[str, int]
+
+
+def load_priority_config(path: Path = BACKEND_DIR / "config" / "priority.toml") -> PriorityConfig:
+    with path.open("rb") as f:
+        return PriorityConfig(**tomllib.load(f))
+
+
+def score(
+    kind: "AlertKind", track: Track, lat: float, lon: float, zones: list[Zone], cfg: PriorityConfig
+) -> tuple[int, list[str]]:
+    """Priority and its reasons. Pure: the same inputs always give the same score."""
+    base = cfg.base.get(kind.value, 0)
+    reasons = [f"{kind.value.replace('_', ' ')} (+{base})"]
+    total = base
+    areas = [z for z in zones if z.kind != "port" and z.contains(lat, lon)]
+    restricted = [z for z in areas if z.kind == "restricted"]
+    watched = [z for z in areas if z.kind == "watch"]
+    if restricted:
+        total += cfg.bonus["restricted_area"]
+        reasons.append(
+            f"inside restricted area {restricted[0].name} (+{cfg.bonus['restricted_area']})"
+        )
+    elif watched:
+        total += cfg.bonus["watch_area"]
+        reasons.append(f"inside watch area {watched[0].name} (+{cfg.bonus['watch_area']})")
+    if track.trawling:
+        total += cfg.bonus["trawling"]
+        reasons.append(f"behaviour compatible with trawling (+{cfg.bonus['trawling']})")
+    return min(100, total), reasons
 
 
 class AlertEngine:
-    def __init__(self, zones: list[Zone], max_alerts: int = MAX_ALERTS) -> None:
+    def __init__(
+        self,
+        zones: list[Zone],
+        max_alerts: int = MAX_ALERTS,
+        priority: PriorityConfig | None = None,
+    ) -> None:
+        self._priority = priority or load_priority_config()
         # Own copy: user areas are added and removed here (phase 16), and the
         # caller's list is shared with other components.
         self._zones = list(zones)
@@ -82,7 +132,12 @@ class AlertEngine:
     ) -> Alert:
         """Create and keep an alert. Public so the anomaly detector shares the
         same id sequence and recent-alerts list."""
+        where_lat = lat if lat is not None else track.latitude
+        where_lon = lon if lon is not None else track.longitude
+        prio, reasons = score(kind, track, where_lat, where_lon, self._zones, self._priority)
         alert = Alert(
+            priority=prio,
+            reasons=reasons,
             id=self._next_id,
             kind=kind,
             mmsi=track.mmsi,

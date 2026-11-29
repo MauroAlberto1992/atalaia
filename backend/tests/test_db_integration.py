@@ -60,6 +60,7 @@ def test_migrations_apply_once():
                 "002_ais_class.sql",
                 "003_user_zones.sql",
                 "004_ship_static.sql",
+                "005_ship_length.sql",
             ]
             assert await migrate(conn) == []  # idempotent
             hypertables = await conn.fetchval(
@@ -306,3 +307,67 @@ def test_retention_is_validated_and_replaced_atomically():
             await conn.close()
 
     run(body())
+
+
+def test_fishing_evaluation_runs_on_recorded_data(tmp_path, monkeypatch, capsys):
+    """Phase 17b: a trawler in a busy GFW cell is trawling-like, a transit isn't,
+    and a ferry declaring 24.8 m is listed as implausible static data."""
+    import json
+    import math
+
+    from minicop import evaluate_fishing
+    from minicop.recorder import POSITION_COLUMNS
+
+    gfw = tmp_path / "config" / "gfw"
+    gfw.mkdir(parents=True)
+    (gfw / "algarve-2024.json").write_text(
+        json.dumps(
+            {
+                "citation": "GFW test",
+                "cell_deg": 0.1,
+                "cells": {"36.8,-8.1": {"all": 9, "trawlers": 9}},
+            }
+        )
+    )
+    monkeypatch.setattr(evaluate_fishing, "BACKEND_DIR", tmp_path)
+    monkeypatch.setenv("DATABASE_URL", DSN)
+
+    async def seed():
+        conn = await fresh_connection()
+        await migrate(conn)
+        now = datetime.now(UTC)
+        rows = []
+        for k in range(240):  # 2 h towing 3.5 kn back and forth inside cell 36.8,-8.1
+            leg = (k // 40) % 2
+            x = (k % 40) * 3.5 * 30 / 3600 * (1 if leg == 0 else -1) + (
+                0 if leg == 0 else 40 * 3.5 * 30 / 3600
+            )
+            lon = -8.07 + x / (60 * math.cos(math.radians(36.85)))
+            rows.append(
+                (now - timedelta(seconds=30 * (240 - k)), 1, 36.85, lon, 3.5, 90, 511, 0, "A")
+            )
+            rows.append(
+                (
+                    now - timedelta(seconds=30 * (240 - k)),
+                    2,
+                    36.70,
+                    -9.1 + k * 0.0021,
+                    12,
+                    90,
+                    511,
+                    0,
+                    "A",
+                )
+            )
+        await conn.copy_records_to_table("positions", records=rows, columns=POSITION_COLUMNS)
+        await conn.execute("INSERT INTO ships VALUES (3, 'CARNIDE', $1, $1, 60, 24.8, 20)", now)
+        await conn.close()
+
+    run(seed())
+    run(evaluate_fishing.main(3, "algarve", 2024))
+    out = capsys.readouterr().out
+    assert "Trawling-like positions: 180 (1 ships)" in out
+    assert (
+        "in the top 25% GFW trawling cells: trawling-like 100% vs all 50%" in out
+    )  # 240 of 480: only the trawler is in the cell
+    assert "CARNIDE" in out and "GFW test" in out

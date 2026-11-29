@@ -96,7 +96,8 @@ Keep company names out of user-facing text (README, UI); they live here only.
 16. User-drawn areas: draw on the map, POST/DELETE /zones, stored in user_zones, dark_in_zone alerts.
 17a. Static AIS data (type, draught), EMODnet depth, impossible_position (draught > depth + 3 m); real feed: 2 ships in 24 h.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
-Next: 17b (fishing behaviour, type mismatch, implausible static data, priority, GFW evaluation).
+17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
+Next: to be decided with the developer (article, "Developer's view", or a new source).
 (Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
@@ -151,3 +152,6 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
   "no data" in a sea-only dataset is not "land".
 - Check the direction of every threshold with one concrete case on each side (a 1.7 m ferry in 4 m
   of water must not be "impossible").
+- Don't put comments in shell commands for the user: zsh at the prompt doesn't treat `#` as a comment.
+- Before scoring against a reference map, check how much of the area it covers: a test that is
+  "yes" almost everywhere (109 of 133 cells) proves nothing; measure intensity (lift) instead.

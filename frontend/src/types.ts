@@ -15,7 +15,9 @@ export interface Track {
   ship_type?: number | null;
   ship_type_label?: string;
   draught_m?: number | null;
+  length_m?: number | null; // declared (AIS Dimension A + B)
   depth_m?: number | null;
+  trawling?: boolean; // phase 17b: recent history mostly at trawling speed (a hint)
   stale: boolean; // silent for 10+ min
   distance_nm: number; // over the backend's stored history
   avg_speed_kn: number;
@@ -42,7 +44,8 @@ export interface Alert {
   id: number;
   kind: "enter" | "exit" | "speeding" | "dark" | "loitering" | "rendezvous" | "reappeared" | "spoofing"
     | "coverage_lost" | "coverage_restored" | "dark_vessel" | "dark_in_zone"
-    | "impossible_position";
+    | "impossible_position" | "implausible_static"
+    | "type_mismatch";
   mmsi: number;
   ship_name: string;
   zone: string | null; // null for behavioural anomalies
@@ -51,6 +54,8 @@ export interface Alert {
   other_mmsi: number | null; // second ship, for rendezvous
   lat?: number | null; // where, for alerts with no AIS ship (dark vessels)
   lon?: number | null;
+  priority?: number; // phase 17b: 0-100, from config/priority.toml
+  reasons?: string[]; // what the priority is made of, shown to the operator
 }
 
 // Messages sent by WS /live.

@@ -10,3 +10,34 @@ draught_margin_m = 3.0
 # within this radius), depth and "on land" can't be told reliably. Positions
 # there raise nothing.
 coast_margin_m = 500
+
+# Implausible declared static data (phase 17b). Declared draught beyond what any
+# ship of that kind draws means the AIS data is wrong (e.g. 17a evaluation: a
+# Tagus ferry declaring 24.8 m). Sources:
+# - the deepest-draught ships ever built, the TI-class supertankers, draw 24.5 m
+#   (Wikipedia "TI-class supertanker"; Wärtsilä encyclopedia, scantling draught 24.50 m);
+# - the largest cruise ship, Icon of the Seas, draws 9.25 m (Wikipedia; Baird
+#   Maritime vessel review); Queen Mary 2 about 10 m. 15 m leaves a wide margin.
+max_draught_m = 25.0
+max_draught_passenger_m = 15.0   # ship type codes 60-69
+
+[fishing]
+# "Behaviour compatible with trawling" (phase 17b): over the last `window_min`,
+# most of the time spent at trawling speed. Source for the speed band: Bastardie
+# et al., PLOS ONE 2016 ("trawls are often characterized by slow, steady speeds
+# between 2.5 and 5.5 knots", ~83% accuracy against expert labels). The same
+# literature (NOAA, Cefas, ICES) warns that speed rules misrepresent gears other
+# than bottom trawl: this flag says "compatible with trawling", nothing more.
+window_min = 60          # look at the last hour of the ship's own history
+min_span_min = 30        # ...and only if it covers at least half an hour
+speed_min_kn = 2.5
+speed_max_kn = 5.5
+min_share = 0.7          # share of the time (between reports) in the speed band
+min_depth_m = 10         # not in harbours or very shallow water (depth unknown: allowed)
+# Declared type mismatch: trawling-like behaviour this long by a ship declared
+# as cargo (70-79) or tanker (80-89).
+mismatch_after_min = 60
+# Ships longer than this are never "trawling-like": the largest trawler afloat,
+# Annelies Ilena, is ~145 m (Irish Times; VesselFinder: LOA 144.6 m). Added after
+# a 300 m-class container ship slow-steaming at 5.5 kn was flagged (17b test).
+max_length_m = 150

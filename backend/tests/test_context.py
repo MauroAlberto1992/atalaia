@@ -39,13 +39,13 @@ def frame(name: str) -> str:
 
 def test_class_a_static_gives_type_and_draught_in_metres():
     e = parse_static(frame("ShipStaticData_3.json"))  # GLORIOUS MAPLE, cargo
-    assert e == StaticEvent(mmsi=370732000, ship_type=70, draught_m=10.6)
+    assert e == StaticEvent(mmsi=370732000, ship_type=70, draught_m=10.6, length_m=200.0)
 
 
 def test_class_b_part_a_is_ignored_and_part_b_gives_the_type():
     assert parse_static(frame("StaticDataReport_1.json")) is None  # part A: name only
     e = parse_static(frame("StaticDataReport_5.json"))
-    assert e == StaticEvent(mmsi=225987240, ship_type=36, draught_m=None)  # sailing
+    assert e == StaticEvent(mmsi=225987240, ship_type=36, draught_m=None, length_m=14.0)  # sailing
 
 
 def test_position_frames_are_not_static():
@@ -186,3 +186,27 @@ def test_bathymetry_endpoints():
         assert client.get("/bathymetry/1.png").status_code == 404
     with TestClient(create_app(ingest=False, zones=[], bathymetry=None)) as client:
         assert client.get("/bathymetry").json() == {"available": False}
+
+
+# ---- implausible declared static data (phase 17b) --------------------------------
+
+
+def test_a_ferry_declaring_25_m_of_draught_is_flagged_once():
+    """The 17a evaluation case: a Tagus ferry (passenger) declaring 24.8 m."""
+    engine = AlertEngine([])
+    mon = ContextMonitor(CFG, None, [], engine)
+    carnide = ship(*OFFSHORE_25M, draught=24.8).model_copy(update={"ship_type": 60})
+    first = mon.on_track(carnide)
+    assert [a.kind for a in first] == ["implausible_static"]
+    assert "looks wrong" in first[0].message and "passenger" in first[0].message
+    assert mon.on_track(carnide.model_copy(update={"last_seen": T0 + timedelta(minutes=5)})) == []
+
+
+def test_plausible_declared_data_is_not_flagged():
+    mon = ContextMonitor(CFG, None, [], AlertEngine([]))
+    tanker = ship(*OFFSHORE_25M, draught=22.0).model_copy(update={"ship_type": 80})
+    cruise = ship(*OFFSHORE_25M, draught=9.3, mmsi=10).model_copy(update={"ship_type": 60})
+    unknown = ship(*OFFSHORE_25M, draught=18.0, mmsi=11)  # no type: only the absolute limit
+    assert mon.on_track(tanker) == mon.on_track(cruise) == mon.on_track(unknown) == []
+    deeper = ship(*OFFSHORE_25M, draught=25.5, mmsi=12)  # deeper than any ship afloat
+    assert [a.kind for a in mon.on_track(deeper)] == ["implausible_static"]

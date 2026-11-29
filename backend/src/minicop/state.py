@@ -34,6 +34,7 @@ class SweepResult:
 class StaticInfo:
     ship_type: int | None = None
     draught_m: float | None = None
+    length_m: float | None = None
 
 
 class TrackStore:
@@ -80,6 +81,7 @@ class TrackStore:
             ais_class=event.ais_class,
             # A new AIS report must not erase the last sensor confirmation.
             sensor_seen=current.sensor_seen if current else None,
+            trawling=current.trawling if current else False,  # recomputed right after
             distance_nm=stats.distance_nm,
             avg_speed_kn=stats.avg_speed_kn,
             **self._context(event.mmsi, event.latitude, event.longitude, current),
@@ -94,12 +96,15 @@ class TrackStore:
         """Declared static data and the depth here (phase 17a). If the static
         store has evicted this ship, keep what its track already had."""
         info = self._static.get(mmsi) or StaticInfo(
-            current.ship_type if current else None, current.draught_m if current else None
+            current.ship_type if current else None,
+            current.draught_m if current else None,
+            current.length_m if current else None,
         )
         return {
             "ship_type": info.ship_type,
             "ship_type_label": ship_type_label(info.ship_type),
             "draught_m": info.draught_m,
+            "length_m": info.length_m,
             "depth_m": self._bathymetry.depth_m(lat, lon) if self._bathymetry else None,
         }
 
@@ -111,6 +116,7 @@ class TrackStore:
         new = StaticInfo(
             ship_type=event.ship_type if event.ship_type is not None else info.ship_type,
             draught_m=event.draught_m if event.draught_m is not None else info.draught_m,
+            length_m=event.length_m if event.length_m is not None else info.length_m,
         )
         self._static[event.mmsi] = new
         while len(self._static) > MAX_STATIC:
@@ -123,6 +129,7 @@ class TrackStore:
                 "ship_type": new.ship_type,
                 "ship_type_label": ship_type_label(new.ship_type),
                 "draught_m": new.draught_m,
+                "length_m": new.length_m,
             }
         )
         self._tracks[event.mmsi] = updated
@@ -146,6 +153,15 @@ class TrackStore:
                 self._tracks[mmsi] = track.model_copy(update={"stale": True})
                 result.stale.append(mmsi)
         return result
+
+    def set_trawling(self, mmsi: int, trawling: bool) -> Track | None:
+        """Phase 17b flag, computed by the behaviour monitor from the history."""
+        track = self._tracks.get(mmsi)
+        if track is None or track.trawling == trawling:
+            return track
+        updated = track.model_copy(update={"trawling": trawling})
+        self._tracks[mmsi] = updated
+        return updated
 
     def mark_sensor(self, mmsi: int, t: datetime) -> Track | None:
         """A sensor detection was associated with this AIS track (phase 15)."""

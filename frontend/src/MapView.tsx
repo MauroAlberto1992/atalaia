@@ -122,6 +122,7 @@ function toGeoJSON(tracks: Record<number, Track>): FeatureCollection {
         aisClass: t.ais_class,
         // Confirmed by the (simulated) sensor in the last 2 minutes.
         sensorFresh: t.sensor_seen != null && Date.now() - Date.parse(t.sensor_seen) < 120_000,
+        trawling: t.trawling === true,
       },
     })),
   };
@@ -388,6 +389,14 @@ export function MapView() {
         id: "fused-ring", type: "circle", source: "ships",
         filter: ["==", ["get", "sensorFresh"], true],
         paint: { "circle-radius": 11, "circle-color": "transparent", "circle-stroke-color": "#22d3ee", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.8 },
+      });
+
+      // Behaviour compatible with trawling (phase 17b): an orange ring, so
+      // the operator can find those ships without opening every panel.
+      map.addLayer({
+        id: "trawling-ring", type: "circle", source: "ships",
+        filter: ["==", ["get", "trawling"], true],
+        paint: { "circle-radius": 14, "circle-color": "transparent", "circle-stroke-color": "#fb923c", "circle-stroke-width": 2, "circle-stroke-opacity": 0.9 },
       });
 
       map.addLayer({

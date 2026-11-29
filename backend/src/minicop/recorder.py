@@ -51,6 +51,7 @@ class ShipRow(NamedTuple):
     ship_type: int | None = None
     draught_m: float | None = None
     first_seen: datetime | None = None  # earliest report in the buffer (None = seen)
+    length_m: float | None = None
 
 
 def _merge(old: ShipRow | None, new: ShipRow) -> ShipRow:
@@ -64,6 +65,7 @@ def _merge(old: ShipRow | None, new: ShipRow) -> ShipRow:
         ship_type=new.ship_type if new.ship_type is not None else old.ship_type,
         draught_m=new.draught_m if new.draught_m is not None else old.draught_m,
         first_seen=min(old.first_seen or old.seen, new.first_seen or new.seen),
+        length_m=new.length_m if new.length_m is not None else old.length_m,
     )
 
 
@@ -98,7 +100,13 @@ class RecordBuffer:
         # latest one, wrong after a database outage: found in review).
         self._names[track.mmsi] = _merge(
             self._names.get(track.mmsi),
-            ShipRow(track.ship_name, track.last_seen, track.ship_type, track.draught_m),
+            ShipRow(
+                track.ship_name,
+                track.last_seen,
+                track.ship_type,
+                track.draught_m,
+                length_m=track.length_m,
+            ),
         )
 
     def take(self, n: int) -> tuple[list[PositionRow], dict[int, ShipRow]]:
@@ -237,17 +245,27 @@ class Recorder:
                 # first/last seen window.
                 await conn.executemany(
                     """
-                    INSERT INTO ships (mmsi, name, first_seen, last_seen, ship_type, draught_m)
-                    VALUES ($1, $2, $3, $4, $5, $6)
+                    INSERT INTO ships
+                        (mmsi, name, first_seen, last_seen, ship_type, draught_m, length_m)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7)
                     ON CONFLICT (mmsi) DO UPDATE SET
                         name = COALESCE(NULLIF(EXCLUDED.name, ''), ships.name),
                         first_seen = LEAST(ships.first_seen, EXCLUDED.first_seen),
                         last_seen = GREATEST(ships.last_seen, EXCLUDED.last_seen),
                         ship_type = COALESCE(EXCLUDED.ship_type, ships.ship_type),
-                        draught_m = COALESCE(EXCLUDED.draught_m, ships.draught_m)
+                        draught_m = COALESCE(EXCLUDED.draught_m, ships.draught_m),
+                        length_m = COALESCE(EXCLUDED.length_m, ships.length_m)
                     """,
                     [
-                        (mmsi, r.name, r.first_seen or r.seen, r.seen, r.ship_type, r.draught_m)
+                        (
+                            mmsi,
+                            r.name,
+                            r.first_seen or r.seen,
+                            r.seen,
+                            r.ship_type,
+                            r.draught_m,
+                            r.length_m,
+                        )
                         for mmsi, r in names.items()
                     ],
                 )

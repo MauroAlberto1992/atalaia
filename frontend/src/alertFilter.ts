@@ -21,6 +21,8 @@ const GROUP_OF: Record<Alert["kind"], AlertGroup> = {
   dark_vessel: "system",
   dark_in_zone: "zones",
   impossible_position: "behaviour",
+  implausible_static: "behaviour",
+  type_mismatch: "behaviour",
 };
 
 export function groupOf(alert: Alert): AlertGroup {
@@ -62,4 +64,14 @@ export function saveShownGroups(shown: ReadonlySet<AlertGroup>): void {
   } catch {
     // ignore: the filter still works for this session
   }
+}
+
+// "Attention" (phase 17b): the alerts of the last `minutes`, highest priority
+// first (newest first among equals), at most `limit`.
+export function attentionList(alerts: Alert[], now: number, minutes = 60, limit = 10): Alert[] {
+  const since = now - minutes * 60_000;
+  return alerts
+    .filter((a) => Date.parse(a.at) >= since && (a.priority ?? 0) > 0)
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, limit);
 }

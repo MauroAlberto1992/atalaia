@@ -30,6 +30,7 @@ from minicop.alerts import Alert, AlertEngine, AlertKind
 from minicop.anomalies import AnomalyConfig, AnomalyDetector, load_anomaly_config
 from minicop.auth import COOKIE, SESSION_TTL_S, Auth, same_origin
 from minicop.bathymetry import ACKNOWLEDGEMENT, Bathymetry, load_bathymetry
+from minicop.behaviour import BehaviourMonitor, load_fishing_config
 from minicop.config import Area, load_settings
 from minicop.context import ContextMonitor, load_context_config
 from minicop.coverage import CoverageConfig, CoverageMonitor, load_coverage_config
@@ -107,6 +108,7 @@ async def run_state(
     sensor: "SimulatedSensor | None" = None,
     context: ContextMonitor | None = None,
     errors: "ErrorCount | None" = None,
+    behaviour: BehaviourMonitor | None = None,
 ) -> None:
     """The only task that mutates the store (tracks and static data), the alert
     engine, the anomaly, coverage and context monitors, and the drawn areas.
@@ -160,12 +162,18 @@ async def run_state(
                     engine.on_removed(removed.mmsi)
                     if context is not None:
                         context.on_removed(removed.mmsi)
+                    if behaviour is not None:
+                        behaviour.on_removed(removed.mmsi)
                     anomalies.on_removed(removed)
                     hub.publish({"type": "remove", "mmsi": removed.mmsi})
                 anomalies.on_tick(event.now)
                 coverage.on_tick(event.now)
             else:
                 track = store.apply(event)
+                if track is not None and behaviour is not None:
+                    # Phase 17b: the trawling-like flag travels with the position.
+                    trawling = behaviour.is_trawling(track, store.history(track.mmsi))
+                    track = store.set_trawling(track.mmsi, trawling) or track
                 if track is not None:
                     # Track first, then its alerts: the client knows the ship
                     # by the time it shows an alert about it.
@@ -175,6 +183,8 @@ async def run_state(
                     publish_alerts(engine.on_track(track))
                     if context is not None:
                         publish_alerts(context.on_track(track))
+                    if behaviour is not None:
+                        publish_alerts(behaviour.on_track(track, track.trawling))
                     restored, in_gap = coverage.on_track(track)
                     publish_alerts(restored)
                     publish_alerts(
@@ -318,6 +328,7 @@ class Runtime:
     anomalies: AnomalyDetector
     coverage: CoverageMonitor
     context: ContextMonitor
+    behaviour: BehaviourMonitor
     recorder: Recorder | None  # None when DATABASE_URL is not set
     history_db: HistoryDB | None  # read side of the recorded history (phase 14)
     sensor: SimulatedSensor | None  # SIMULATED drone + fusion (phase 15), off by default
@@ -464,6 +475,7 @@ def create_app(
     # Alert zones from zones.toml, plus port areas from OpenStreetMap (ports.json).
     zone_list = load_zones() + load_ports() if zones is None else zones
     context_cfg = load_context_config()
+    fishing_cfg = load_fishing_config()
     anomaly_cfg = load_anomaly_config() if anomaly_config is None else anomaly_config
     coverage_cfg = load_coverage_config() if coverage_config is None else coverage_config
 
@@ -493,6 +505,7 @@ def create_app(
             anomalies=AnomalyDetector(anomaly_cfg, zone_list, alert_engine),
             coverage=CoverageMonitor(coverage_cfg, alert_engine),
             context=ContextMonitor(context_cfg, bathy, zone_list, alert_engine),
+            behaviour=BehaviourMonitor(fishing_cfg, alert_engine),
             recorder=_recorder_from_env(),
             history_db=_history_db_from_env(),
             sensor=_simulated_sensor(simulated_sensor, sensors_config),
@@ -514,6 +527,7 @@ def create_app(
                     rt.sensor,
                     rt.context,
                     rt.state_errors,
+                    rt.behaviour,
                 )
             ),
             asyncio.create_task(run_clock(rt.events)),
