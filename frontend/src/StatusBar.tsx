@@ -9,6 +9,7 @@ export function StatusBar() {
   const connection = useTrackStore((s) => s.connection);
   const unseen = useTrackStore((s) => s.unseen);
   const sensorOn = useTrackStore((s) => s.sensor !== null);
+  const trawling = useTrackStore((s) => Object.values(s.tracks).filter((t) => t.trawling).length);
   const darkCount = useTrackStore((s) => s.dark.filter((d) => d.confirmed && d.possible_mmsi === null).length);
   const showDetections = useTrackStore((s) => s.showDetections);
   const toggleDetections = useTrackStore((s) => s.toggleDetections);
@@ -22,6 +23,7 @@ export function StatusBar() {
       <span>{LABEL[connection]}</span>
       <span className="sep">|</span>
       <span>{count} ships{stale > 0 && ` (${stale} stale)`}</span>
+      {trawling > 0 && <span className="trawl-count" title="Behaviour compatible with trawling (orange ring)">{trawling} trawling-like</span>}
       {sensorOn && (
         <>
           <span className="sep">|</span>

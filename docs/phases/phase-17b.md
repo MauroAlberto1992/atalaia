@@ -6,7 +6,8 @@
    vessel (the largest cruise ship draws 9.25 m). Worded "declared AIS data looks wrong".
 2. **Behaviour compatible with trawling** (a flag on the track, shown in the ship panel): over
    the last hour (at least 30 min of history), >= 70% of the time at 2.5-5.5 kn (Bastardie et al.,
-   PLOS ONE 2016), not in water shallower than 10 m.
+   PLOS ONE 2016), not in water shallower than 10 m. On the map: an orange ring around those
+   ships and "N trawling-like" in the status bar (added after the developer asked how to find them).
 3. **Declared type mismatch** (`type_mismatch`): a ship declared as cargo or tanker with that
    behaviour for an hour, once per ship.
 4. **Priority with its reasons** (`config/priority.toml`): a base by alert kind, +20 inside a
@@ -51,6 +52,7 @@ docker compose exec backend python -m minicop.evaluate_fishing --hours 24
 ## What the agent got wrong
 | Problem | How it was caught | What changed |
 |---|---|---|
+| The trawling flag was only visible by opening each ship's panel: no way to find the flagged ships. | The developer asked "how do I know which one to click?". | Orange ring on the map and a count in the status bar; verified in a browser. |
 | Run instructions had a shell comment (`# ~130 MB`) after a command; the Mac's zsh doesn't treat `#` as a comment at the prompt, tried to expand `~130` and stopped. | The developer's terminal. | Commands given without inline comments. |
 | `Date.now()` in the alerts panel's render made the component impure. | ESLint (React rules). | The existing `useNow` hook (also moves the "last hour" window without new alerts). |
 | An expected value in the evaluation integration test was miscalculated (38% instead of 240/480 = 50%). | The test itself, against the real database. | Corrected, with the arithmetic in a comment. |
