@@ -106,6 +106,9 @@ and the language of code and docs). Data from external sources (ship names, AIS 
 port names) is never translated. Our own texts are: the frontend's labels, and the
 backend's own messages (alerts, errors), which the backend renders in the language each
 request asks for (e.g. Accept-Language or a `lang` parameter on every request and on /live).
+To do: explain jargon in the UI. Technical labels (MMSI, AIS, AIS class, Class A/B, SOG,
+COG, draught, dark, EMODnet...) get a marker (e.g. an asterisk) and a short explanation on
+hover; also reachable without a mouse (focus/tap), and translated with the rest.
 (Sparse-AIS false darks: 71 without the check -> ~5 per 6 h with it, re-measured in the 17a review; a dark vessel next to AIS ships can hide, see phase-15.md.)
 
 ## Layout
