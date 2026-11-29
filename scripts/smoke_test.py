@@ -47,6 +47,13 @@ async def main(base: str) -> None:
         assert e.code == 404, f"missing asset returned {e.code}"
     print("ok  missing asset -> 404")
 
+    # Favicons (phase 19): real images, not index.html from the SPA fallback.
+    for icon, wanted in (("favicon.svg", "image/svg+xml"), ("favicon.ico", "image/")):
+        with urllib.request.urlopen(f"{base}/{icon}", timeout=10) as r:
+            ctype = r.headers.get("Content-Type", "")
+        assert ctype.startswith(wanted), f"{icon} served as {ctype!r}"
+    print("ok  favicons served as images")
+
     status, body = get(f"{base}/api/health")
     health = json.loads(body)
     assert status == 200 and "tracks" in health, f"bad /api/health: {health}"

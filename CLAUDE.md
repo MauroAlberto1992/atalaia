@@ -98,10 +98,8 @@ Keep company names out of user-facing text (README, UI); they live here only.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
 17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
 18. UI in English and Portuguese: typed dictionaries, EN | PT switch, backend renders its own messages per request.
+19. Favicon: original radar scope (SVG + generated .ico), nginx 404 when missing.
 Next: to be decided with the developer (article, "Developer's view", or a new source).
-To do: a favicon. There is none (no <link rel="icon"> in frontend/index.html, no
-frontend/public/), so /favicon.ico falls through nginx's SPA fallback to index.html;
-add an icon file and make /favicon.ico a real asset (it must 404, not 200, if missing).
 To do: explain jargon in the UI. Technical labels (MMSI, AIS, AIS class, Class A/B, SOG,
 COG, draught, dark, EMODnet...) get a marker (e.g. an asterisk) and a short explanation on
 hover; also reachable without a mouse (focus/tap), and translated with the rest.
