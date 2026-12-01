@@ -96,7 +96,7 @@ Keep company names out of user-facing text (README, UI); they live here only.
 16. User-drawn areas: draw on the map, POST/DELETE /zones, stored in user_zones, dark_in_zone alerts.
 17a. Static AIS data (type, draught), EMODnet depth, impossible_position (draught > depth + 3 m); real feed: 2 ships in 24 h.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
-17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
+17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 5.8x with the 150 m rule vs 5.4x without, same 24 h (371 ships); 8.0x on another day.
 18. UI in English and Portuguese: typed dictionaries, EN | PT switch, backend renders its own messages per request.
 19. Favicon: original radar scope (SVG + generated .ico), nginx 404 when missing.
 20. Glossary: "*" markers with explanations (hover/focus/tap, EN/PT); phone layout fixes.
@@ -164,3 +164,5 @@ Status: v1 complete (phases 0-6); phase 7 adds guardrails and the AI workflow do
   e2e included: an anchored regex (`/\/live$/`) silently stopped matching.
 - Check every UI change at phone width too, not only desktop: phase 18's status bar overflowed a phone
   unnoticed. On touch screens a tap also triggers :hover; put hover styles under @media (hover: hover).
+- A rule added later is not "applied" to a window that predates it: say which part of the data it
+  really covers (the 168 h trawling measurement was first reported as "with the 150 m rule").
