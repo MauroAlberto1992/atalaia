@@ -41,7 +41,7 @@ def cell_key(lat: float, lon: float, deg: float = 0.1) -> str:
     return f"{lat_i * deg:.1f},{lon_i * deg:.1f}"
 
 
-async def main(hours: int, area: str, year: int) -> None:
+async def main(hours: int, area: str, year: int, known_length: bool = False) -> None:
     path = BACKEND_DIR / "config" / "gfw" / f"{area}-{year}.json"
     if not path.exists():
         raise SystemExit(
@@ -74,6 +74,11 @@ async def main(hours: int, area: str, year: int) -> None:
     stats = {"all": [0, 0.0, 0], "trawling": [0, 0.0, 0]}  # positions, sum of hours, in top 25%
     trawling_ships: set[int] = set()
     for r in rows:
+        # --known-length: only ships whose declared length is recorded, so the
+        # 150 m rule really applies to every position counted (length is only
+        # stored since phase 17b; older-only ships fall back to speed alone).
+        if known_length and r["mmsi"] not in lengths:
+            continue
         h = histories[r["mmsi"]]
         h.add(r["lat"], r["lon"], r["time"])
         share = trawling_share(h.recent(r["time"] - timedelta(minutes=cfg.window_min)), cfg)
@@ -92,6 +97,10 @@ async def main(hours: int, area: str, year: int) -> None:
     n_tr, sum_tr, top_tr = stats["trawling"]
     print(f"Recorded positions in the last {hours} h: {n_all} ({len(histories)} ships)")
     print(f"Trawling-like positions: {n_tr} ({len(trawling_ships)} ships)")
+    tr_len = len(trawling_ships & lengths.keys())
+    all_len = len(histories.keys() & lengths.keys())
+    print(f"  with a recorded length (150 m rule applied): {tr_len} of {len(trawling_ships)} ships")
+    print(f"All ships with a recorded length: {all_len} of {len(histories)}")
     if n_all and n_tr:
         mean_all, mean_tr = sum_all / n_all, sum_tr / n_tr
         print(
@@ -138,5 +147,10 @@ if __name__ == "__main__":
     parser.add_argument("--hours", type=int, default=24)
     parser.add_argument("--area", default=os.getenv("MINICOP_AREA", "algarve"))
     parser.add_argument("--year", type=int, default=2024)
+    parser.add_argument(
+        "--known-length",
+        action="store_true",
+        help="only ships with a recorded length (the 150 m rule applies to all of them)",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.hours, args.area, args.year))
+    asyncio.run(main(args.hours, args.area, args.year, args.known_length))
