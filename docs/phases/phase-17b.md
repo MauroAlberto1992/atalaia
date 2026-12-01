@@ -18,7 +18,8 @@
    `python -m minicop.evaluate_fishing`.
 
 ## Evaluation (developer's Mac, whole coast, 24 h of real AIS; GFW 2024)
-Measured before the 150 m length rule (see "What the agent got wrong"); to be re-run with it.
+First measurement, before the 150 m length rule (see "What the agent got wrong"). Re-measured
+with the rule below.
 | | Trawling-like positions | All positions |
 |---|---|---|
 | Positions (ships) | 838 (39) | 17 593 (455) |
@@ -34,6 +35,26 @@ Measured before the 150 m length rule (see "What the agent got wrong"); to be re
   in fishing grounds); speed rules work for bottom trawling, not for other gears (NOAA, Cefas, ICES).
   Why a simple "in a fishing cell" test was not used: in the Algarve 109 of 133 cells have some
   trawling, so it would be "yes" for almost any ship.
+
+### Re-measured with the 150 m rule (developer's Mac, 2026-11-30, last 168 h)
+`--hours 168`. The last 24 h held only 184 positions: Docker had been off most of the day.
+The length rule uses each ship's declared length from the `ships` table, so it applies to all of a
+ship's positions in the window, including those recorded before length was stored. Ships with
+no declared length keep the speed-only rule.
+
+| | Trawling-like positions | All positions |
+|---|---|---|
+| Positions (ships) | 2 191 (82) | 52 911 (951) |
+| Mean GFW trawling hours in the cell | **1 638** | 221 |
+| In the top 25% GFW trawling cells | **66%** | 9% |
+
+- **Lift 7.4x** (8.0x before). This is a 7-day window with about 3 times the positions of the first
+  24 h measurement, and it includes the length rule. The signal holds: two thirds of trawling-like
+  positions fall in the busiest quarter of GFW trawling cells, against 9% of all positions.
+- The two measurements cover different windows, so the 8.0x to 7.4x drop cannot be attributed
+  to the length rule alone.
+- **Implausible static data:** still 1 ship of 222 with a declared draught (CARNIDE, 24.8 m
+  declared on a passenger vessel).
 
 ## Decisions
 - **A flag, not an alert, for trawling-like behaviour:** fishing is legal; only the mismatch with

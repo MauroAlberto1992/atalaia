@@ -96,7 +96,7 @@ Keep company names out of user-facing text (README, UI); they live here only.
 16. User-drawn areas: draw on the map, POST/DELETE /zones, stored in user_zones, dark_in_zone alerts.
 17a. Static AIS data (type, draught), EMODnet depth, impossible_position (draught > depth + 3 m); real feed: 2 ships in 24 h.
 Security: local-only by default, single-operator login, /live Origin check, nginx headers.
-17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x.
+17b. Trawling-like flag, type_mismatch, implausible_static, alert priority + Attention list; vs GFW: lift 8x (24 h), 7.4x re-measured with the 150 m rule (168 h, 951 ships).
 18. UI in English and Portuguese: typed dictionaries, EN | PT switch, backend renders its own messages per request.
 19. Favicon: original radar scope (SVG + generated .ico), nginx 404 when missing.
 20. Glossary: "*" markers with explanations (hover/focus/tap, EN/PT); phone layout fixes.
