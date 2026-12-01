@@ -70,8 +70,21 @@ awake.
 - **Lift 5.8x**, with the rule fully applied: where the flag says "trawling-like", GFW recorded
   almost six times more trawling than at an average position.
 - This is lower than the first measurement (8.0x, 24 h, no rule). The two days differ: which
-  ships were at sea, and where. So the drop is not, by itself, the effect of the rule. Measuring
-  that effect needs both versions on the same window (not done).
+  ships were at sea, and where.
+
+### Effect of the 150 m rule, same window (`--known-length`, with and without `--no-length-rule`)
+| | Without the rule | **With the rule** |
+|---|---|---|
+| Trawling-like positions (ships) | 1 137 (45) | 1 058 (41) |
+| Mean GFW trawling hours in the cell | 976 | **1 048** |
+| Lift | 5.41x | **5.81x** |
+| In the top 25% GFW trawling cells | 43% | **46%** |
+
+- The rule removes 4 ships (79 positions), and the remaining positions sit in busier trawling
+  cells: lift goes from 5.4x to 5.8x. So the rule helps, as intended.
+- The drop from the first measurement (8.0x) to this one is therefore the day, not the rule:
+  on the same data the rule raises the lift.
+- The two runs were made one after the other: 18 778 positions in both.
 - **Implausible static data:** 1 ship of 307 with a declared draught (CARNIDE).
 
 ## What the agent got wrong (re-measurement)

@@ -104,7 +104,7 @@ async def main(
     print(f"Trawling-like positions: {n_tr} ({len(trawling_ships)} ships)")
     tr_len = len(trawling_ships & lengths.keys())
     all_len = len(histories.keys() & lengths.keys())
-    print(f"  with a recorded length (150 m rule applied): {tr_len} of {len(trawling_ships)} ships")
+    print(f"  with a recorded length: {tr_len} of {len(trawling_ships)} ships")
     print(f"All ships with a recorded length: {all_len} of {len(histories)}")
     if n_all and n_tr:
         mean_all, mean_tr = sum_all / n_all, sum_tr / n_tr
