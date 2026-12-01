@@ -36,11 +36,12 @@ with the rule below.
   Why a simple "in a fishing cell" test was not used: in the Algarve 109 of 133 cells have some
   trawling, so it would be "yes" for almost any ship.
 
-### Re-measured with the 150 m rule (developer's Mac, 2026-11-30, last 168 h)
+### Second measurement (developer's Mac, 2026-11-30, last 168 h): rule only partly applied
 `--hours 168`. The last 24 h held only 184 positions: Docker had been off most of the day.
-The length rule uses each ship's declared length from the `ships` table, so it applies to all of a
-ship's positions in the window, including those recorded before length was stored. Ships with
-no declared length keep the speed-only rule.
+**This is not a clean "with the 150 m rule" measurement.** Declared length is only stored since
+phase 17b. The evaluation applies the rule using each ship's stored length, so ships seen only
+before that have no length and were judged by speed alone. Most of the window predates the rule,
+and how many ships that affects was not measured.
 
 | | Trawling-like positions | All positions |
 |---|---|---|
@@ -48,13 +49,19 @@ no declared length keep the speed-only rule.
 | Mean GFW trawling hours in the cell | **1 638** | 221 |
 | In the top 25% GFW trawling cells | **66%** | 9% |
 
-- **Lift 7.4x** (8.0x before). This is a 7-day window with about 3 times the positions of the first
-  24 h measurement, and it includes the length rule. The signal holds: two thirds of trawling-like
-  positions fall in the busiest quarter of GFW trawling cells, against 9% of all positions.
-- The two measurements cover different windows, so the 8.0x to 7.4x drop cannot be attributed
-  to the length rule alone.
-- **Implausible static data:** still 1 ship of 222 with a declared draught (CARNIDE, 24.8 m
-  declared on a passenger vessel).
+- **Lift 7.4x** over a 7-day window, about 3 times the positions of the first measurement. The
+  signal holds: two thirds of trawling-like positions fall in the busiest quarter of GFW cells,
+  against 9% of all positions. It says nothing yet about the length rule's effect.
+- **Implausible static data:** still 1 ship of 222 with a declared draught (CARNIDE).
+- **Clean measurement, to do:** `evaluate_fishing` now prints how many trawling-like ships have a
+  recorded length. `--known-length` restricts it to those ships, where the rule really applies.
+  Run it after at least 24 h of continuous recording.
+
+## What the agent got wrong (re-measurement)
+- The 168 h result was first written up, and opened as a PR, as "with the 150 m rule". Most of
+  the window predates the rule, and ships with no stored length fall back to speed alone. Caught by
+  the developer ("at 168 h the rule did not exist yet"). The text was corrected, and the script
+  now reports the length coverage and has `--known-length`.
 
 ## Decisions
 - **A flag, not an alert, for trawling-like behaviour:** fishing is legal; only the mismatch with
