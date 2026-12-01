@@ -41,7 +41,9 @@ def cell_key(lat: float, lon: float, deg: float = 0.1) -> str:
     return f"{lat_i * deg:.1f},{lon_i * deg:.1f}"
 
 
-async def main(hours: int, area: str, year: int, known_length: bool = False) -> None:
+async def main(
+    hours: int, area: str, year: int, known_length: bool = False, length_rule: bool = True
+) -> None:
     path = BACKEND_DIR / "config" / "gfw" / f"{area}-{year}.json"
     if not path.exists():
         raise SystemExit(
@@ -82,7 +84,9 @@ async def main(hours: int, area: str, year: int, known_length: bool = False) -> 
         h = histories[r["mmsi"]]
         h.add(r["lat"], r["lon"], r["time"])
         share = trawling_share(h.recent(r["time"] - timedelta(minutes=cfg.window_min)), cfg)
-        too_long = lengths.get(r["mmsi"], 0) > cfg.max_length_m  # same rule as the live flag
+        # Same rule as the live flag; --no-length-rule turns it off, to measure its
+        # effect on the same window (run once with, once without).
+        too_long = length_rule and lengths.get(r["mmsi"], 0) > cfg.max_length_m
         is_trawling = share is not None and share >= cfg.min_share and not too_long
         hrs = trawl_hours.get(cell_key(r["lat"], r["lon"]), 0.0)
         for label in ("all", "trawling") if is_trawling else ("all",):
@@ -96,6 +100,7 @@ async def main(hours: int, area: str, year: int, known_length: bool = False) -> 
     n_all, sum_all, top_all = stats["all"]
     n_tr, sum_tr, top_tr = stats["trawling"]
     print(f"Recorded positions in the last {hours} h: {n_all} ({len(histories)} ships)")
+    print(f"150 m length rule: {'on' if length_rule else 'OFF (--no-length-rule)'}")
     print(f"Trawling-like positions: {n_tr} ({len(trawling_ships)} ships)")
     tr_len = len(trawling_ships & lengths.keys())
     all_len = len(histories.keys() & lengths.keys())
@@ -152,5 +157,10 @@ if __name__ == "__main__":
         action="store_true",
         help="only ships with a recorded length (the 150 m rule applies to all of them)",
     )
+    parser.add_argument(
+        "--no-length-rule",
+        action="store_true",
+        help="ignore the 150 m length rule, to compare with and without it on the same window",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.hours, args.area, args.year, args.known_length))
+    asyncio.run(main(args.hours, args.area, args.year, args.known_length, not args.no_length_rule))
