@@ -53,9 +53,26 @@ and how many ships that affects was not measured.
   signal holds: two thirds of trawling-like positions fall in the busiest quarter of GFW cells,
   against 9% of all positions. It says nothing yet about the length rule's effect.
 - **Implausible static data:** still 1 ship of 222 with a declared draught (CARNIDE).
-- **Clean measurement, to do:** `evaluate_fishing` now prints how many trawling-like ships have a
-  recorded length. `--known-length` restricts it to those ships, where the rule really applies.
-  Run it after at least 24 h of continuous recording.
+- `evaluate_fishing` now prints how many trawling-like ships have a recorded length.
+  `--known-length` restricts it to those ships, where the rule really applies.
+
+### Third measurement, with the 150 m rule (developer's Mac, last 24 h)
+`--hours 24 --known-length`. All 371 ships in the window have a recorded length, so the rule
+applies to every position counted. The 24 h of recording were continuous, with the Mac kept
+awake.
+
+| | Trawling-like positions | All positions |
+|---|---|---|
+| Positions (ships) | 1 056 (41) | 18 748 (371) |
+| Mean GFW trawling hours in the cell | **1 046** | 180 |
+| In the top 25% GFW trawling cells | **46%** | 7% |
+
+- **Lift 5.8x**, with the rule fully applied: where the flag says "trawling-like", GFW recorded
+  almost six times more trawling than at an average position.
+- This is lower than the first measurement (8.0x, 24 h, no rule). The two days differ: which
+  ships were at sea, and where. So the drop is not, by itself, the effect of the rule. Measuring
+  that effect needs both versions on the same window (not done).
+- **Implausible static data:** 1 ship of 307 with a declared draught (CARNIDE).
 
 ## What the agent got wrong (re-measurement)
 - The 168 h result was first written up, and opened as a PR, as "with the 150 m rule". Most of
