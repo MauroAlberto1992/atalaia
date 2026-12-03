@@ -85,6 +85,21 @@ awake.
 - The drop from the first measurement (8.0x) to this one is therefore the day, not the rule:
   on the same data the rule raises the lift.
 - The two runs were made one after the other: 18 778 positions in both.
+
+### Same comparison over 72 h (developer's Mac, 2026-12-03)
+Positions per day (`positions` table): 20 931 (1 Dec), 16 786 (2 Dec), 16 082 (3 Dec, partial):
+continuous recording. 30 Nov has only 834, so the window is mostly full days.
+
+| 72 h, 49 418 positions, 595 ships (all with a length) | Without the rule | **With the rule** |
+|---|---|---|
+| Trawling-like positions (ships) | 2 334 (85) | 2 236 (80) |
+| Mean GFW trawling hours in the cell | 1 168 | **1 219** |
+| Lift | 7.23x | **7.55x** |
+| In the top 25% GFW trawling cells | 45% | **47%** |
+
+- Same direction as the 24 h comparison: the rule removes 5 ships and raises the lift.
+- **7.5x over 3 days** is the figure to quote; single days varied (5.8x and 8.0x).
+- Implausible static data: still only CARNIDE (1 of 440 with a draught).
 - **Implausible static data:** 1 ship of 307 with a declared draught (CARNIDE).
 
 ## What the agent got wrong (re-measurement)
